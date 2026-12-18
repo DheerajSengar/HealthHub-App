@@ -1,5 +1,6 @@
 import 'package:patient_app/features/labs/labs_models.dart';
 import 'package:patient_app/features/labs/labs_repository.dart';
+import 'package:patient_app/features/referral/referral.dart';
 
 final labNow = DateTime.utc(2030, 1, 10, 10);
 
@@ -130,3 +131,14 @@ LabReport demoReport(String orderId) => LabReport(
         ResultRow(testName: 'Lipid profile', name: 'Total cholesterol', value: 180, unit: 'mg/dL', low: 0, high: 199, decimals: 0, flag: ResultFlag.normal),
       ],
     );
+
+class FakeReferralRepository implements ReferralRepository {
+  ReferralInfo info = const ReferralInfo(code: 'K7M2QXPA', friendsJoined: 2, rewardMinor: 0, rewardsEnabled: false);
+  Object? fail;
+
+  @override
+  Future<ReferralInfo> mine() async {
+    if (fail != null) throw fail!;
+    return info;
+  }
+}

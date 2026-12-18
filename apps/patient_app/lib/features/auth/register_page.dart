@@ -18,6 +18,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
+  final _referral = TextEditingController();
   bool _busy = false;
   bool _hide = true;
   String? _error;
@@ -28,6 +29,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     _email.dispose();
     _password.dispose();
     _confirm.dispose();
+    _referral.dispose();
     super.dispose();
   }
 
@@ -38,7 +40,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       _error = null;
     });
     try {
-      await ref.read(authProvider.notifier).register(_name.text, _email.text, _password.text);
+      await ref.read(authProvider.notifier).register(_name.text, _email.text, _password.text, referralCode: _referral.text);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _error = e.code == 'CONFLICT' ? 'An account with this email already exists. Try signing in.' : e.message);
@@ -119,10 +121,18 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                       TextFormField(
                         controller: _confirm,
                         obscureText: _hide,
-                        textInputAction: TextInputAction.done,
-                        onFieldSubmitted: (_) => _busy ? null : _submit(),
+                        textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(labelText: 'Confirm password', border: OutlineInputBorder()),
                         validator: (v) => v == _password.text ? null : 'Passwords do not match',
+                      ),
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _referral,
+                        textCapitalization: TextCapitalization.characters,
+                        textInputAction: TextInputAction.done,
+                        onFieldSubmitted: (_) => _busy ? null : _submit(),
+                        decoration: const InputDecoration(labelText: 'Referral code (optional)', helperText: 'From a friend who already uses CareConnect', border: OutlineInputBorder()),
+                        validator: (v) => (v ?? '').trim().length > 20 ? 'That code is too long' : null,
                       ),
                       if (_error != null) ...[
                         const SizedBox(height: 16),

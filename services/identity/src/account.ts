@@ -192,7 +192,7 @@ export class AccountService {
           hasPending: true,
           pendingEvents: [{ eventId: randomUUID(), type: 'UserDeleted', payload: { userId, walletGivenUpMinor: state.walletMinor }, occurredAt: now }],
         },
-        $unset: { phone: '', gender: '', birthYear: '' },
+        $unset: { phone: '', gender: '', birthYear: '', referralCode: '', referredBy: '' },
       },
     );
     if (r.matchedCount === 0) throw new ForbiddenError('Account unavailable');

@@ -14,6 +14,7 @@ import 'package:patient_app/features/health/health_repository.dart';
 import 'package:patient_app/features/labs/labs_models.dart';
 import 'package:patient_app/features/labs/labs_repository.dart';
 import 'package:patient_app/features/profile/profile_models.dart';
+import 'package:patient_app/features/referral/referral.dart';
 import 'package:patient_app/features/profile/profile_repository.dart';
 import 'package:patient_app/features/scheduling/scheduling_models.dart';
 import 'package:patient_app/features/scheduling/scheduling_repository.dart';
@@ -147,6 +148,13 @@ class LabCart extends Notifier<List<String>> {
 }
 
 final labCartProvider = NotifierProvider<LabCart, List<String>>(LabCart.new);
+final referralRepositoryProvider = Provider<ReferralRepository>((ref) => HttpReferralRepository(ref.watch(apiProvider)));
+
+final referralProvider = FutureProvider.autoDispose<ReferralInfo>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(referralRepositoryProvider).mine();
+});
+
 /// Opens the phone's dialler (it does not place the call). False when the device has none.
 final dialProvider = Provider<Future<bool> Function(String)>((ref) => (number) => launchUrl(Uri(scheme: 'tel', path: number)));
 

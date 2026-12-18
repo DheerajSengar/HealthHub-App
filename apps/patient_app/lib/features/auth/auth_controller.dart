@@ -26,8 +26,8 @@ class AuthController extends Notifier<AuthState> {
   Future<void> login(String email, String password) async =>
       _accept(await ref.read(authRepositoryProvider).login(email, password));
 
-  Future<void> register(String name, String email, String password) async =>
-      _accept(await ref.read(authRepositoryProvider).register(name, email, password));
+  Future<void> register(String name, String email, String password, {String? referralCode}) async =>
+      _accept(await ref.read(authRepositoryProvider).register(name, email, password, referralCode: referralCode));
 
   Future<void> _accept(AuthUser user) async {
     if (!user.isPatient) {

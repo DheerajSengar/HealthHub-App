@@ -7,6 +7,7 @@ import 'package:patient_app/core/api/token_store.dart';
 import 'package:patient_app/core/storage/local_store.dart';
 import 'package:patient_app/features/billing/checkout.dart';
 import 'package:patient_app/features/health/health_repository.dart';
+import 'package:patient_app/features/onboarding/onboarding.dart';
 import 'package:patient_app/providers.dart';
 
 import 'helpers.dart';
@@ -17,7 +18,7 @@ final visit = fixedNow.add(const Duration(days: 2));
 
 /// The real App (router, theme, every screen) wired to in-memory fakes, signed in as the patient "Asha".
 class Harness {
-  Harness({FakeProfileRepository? profile, FakeWalletRepository? wallet, ThemeMode theme = ThemeMode.light})
+  Harness({FakeProfileRepository? profile, FakeWalletRepository? wallet, ThemeMode theme = ThemeMode.light, this.onboarded = true})
       : profile = profile ?? FakeProfileRepository(),
         wallet = wallet ?? FakeWalletRepository(),
         initialTheme = theme {
@@ -27,6 +28,8 @@ class Harness {
   final FakeProfileRepository profile;
   final FakeWalletRepository wallet;
   final ThemeMode initialTheme;
+  final bool onboarded;
+  final referral = FakeReferralRepository();
   final store = MemoryLocalStore();
   final auth = FakeAuthRepository()..restored = patientUser;
   final scheduling = FakeSchedulingRepository();
@@ -54,6 +57,8 @@ class Harness {
         healthRepositoryProvider.overrideWithValue(LocalHealthRepository(MemoryLocalStore(), 'u1')),
         assistantRepositoryProvider.overrideWithValue(assistant),
         labsRepositoryProvider.overrideWithValue(labs),
+        referralRepositoryProvider.overrideWithValue(referral),
+        initialOnboardedProvider.overrideWithValue(onboarded),
         labPollIntervalProvider.overrideWithValue(const Duration(hours: 1)),
         dialProvider.overrideWithValue((n) async {
           dialled.add(n);

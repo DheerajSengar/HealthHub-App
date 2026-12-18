@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Collection, Db, MongoServerError } from 'mongodb';
 import { WindowLimiter } from '@careconnect/platform';
 import { AuthError, ConflictError, ForbiddenError, NotFoundError, RateLimitError, ValidationError } from './errors';
@@ -25,6 +25,9 @@ export interface UserDoc {
   hasPending?: boolean;
   relayLockUntil?: Date;
   purgeUntil?: Date;
+  /** Refer & earn. The code is made the first time the person opens Refer & earn; `referredBy` is the inviter's id. */
+  referralCode?: string;
+  referredBy?: string;
 }
 export interface RefreshDoc {
   _id: string; // SHA-256 of the token
@@ -72,6 +75,11 @@ export function validateName(raw: unknown): string {
   return name;
 }
 
+// No 0/O or 1/I/L: a code read out or typed from a message should not be ambiguous.
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const newReferralCode = (): string => Array.from(randomBytes(8), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+export const normalizeReferralCode = (raw: string): string => raw.trim().toUpperCase().replace(/[\s-]/g, '').slice(0, 20);
+
 const toPublic = (u: UserDoc): PublicUser => ({ id: u._id, email: u.email, name: u.name, roles: u.roles });
 
 export interface UserServiceOptions {
@@ -104,19 +112,57 @@ export class UserService {
 
   async ensureIndexes(): Promise<void> {
     await this.users.createIndex({ email: 1 }, { unique: true, name: 'unique_email' });
+    await this.users.createIndex({ referralCode: 1 }, { unique: true, partialFilterExpression: { referralCode: { $type: 'string' } }, name: 'unique_referral_code' });
+    await this.users.createIndex({ referredBy: 1 }, { partialFilterExpression: { referredBy: { $type: 'string' } }, name: 'referred_by' });
     await this.refresh.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: 'ttl_expiry' });
     await this.refresh.createIndex({ familyId: 1 });
     await this.refresh.createIndex({ userId: 1 });
   }
 
   /** Public sign-up. Always creates a PATIENT: doctor/admin accounts are created by an admin after verification. */
-  async register(email: unknown, password: unknown, name: unknown, ip?: string): Promise<Session> {
+  async register(email: unknown, password: unknown, name: unknown, ip?: string, referralCode?: unknown): Promise<Session> {
     if (ip) {
       const r = this.signUps.hit(ip);
       if (!r.allowed) throw new RateLimitError(r.retryAfterSec);
     }
-    const user = await this.create(validateEmail(email), validatePassword(password), validateName(name), ['patient']);
+    const validEmail = validateEmail(email);
+    const validPassword = validatePassword(password);
+    const validName = validateName(name);
+    // A code that matches nobody is refused, so a typo is fixed now instead of silently losing the friend's reward.
+    let referredBy: string | undefined;
+    if (referralCode !== undefined && referralCode !== null && referralCode !== '') {
+      if (typeof referralCode !== 'string') throw new ValidationError('referralCode must be text');
+      const inviter = await this.users.findOne({ referralCode: normalizeReferralCode(referralCode), status: 'active' }, { projection: { _id: 1 } });
+      if (!inviter) throw new ValidationError('That referral code is not valid');
+      referredBy = inviter._id;
+    }
+    const user = await this.create(validEmail, validPassword, validName, ['patient'], referredBy);
     return this.issueSession(user);
+  }
+
+  /**
+   * The person's own code and how many friends joined with it. The code is made on first use. A reward is only paid
+   * when REFERRAL_REWARD_MINOR is set above 0, and nothing pays it out yet (see README): the numbers here are counts.
+   */
+  async referral(userId: string): Promise<{ code: string; friendsJoined: number; rewardMinor: number; rewardsEnabled: boolean }> {
+    let user = await this.users.findOne({ _id: userId, status: 'active' }, { projection: { referralCode: 1 } });
+    if (!user) throw new ForbiddenError('Account unavailable');
+    for (let attempt = 0; !user.referralCode && attempt < 8; attempt++) {
+      try {
+        await this.users.updateOne({ _id: userId, referralCode: { $exists: false } }, { $set: { referralCode: newReferralCode() } });
+      } catch (e) {
+        if (!(e instanceof MongoServerError && e.code === 11000)) throw e; // someone else has that code: try another
+      }
+      user = (await this.users.findOne({ _id: userId }, { projection: { referralCode: 1 } })) ?? user;
+    }
+    if (!user.referralCode) throw new Error('could not make a referral code');
+    const rewardMinor = Math.max(0, Number(process.env.REFERRAL_REWARD_MINOR ?? 0) || 0);
+    return {
+      code: user.referralCode,
+      friendsJoined: await this.users.countDocuments({ referredBy: userId, status: 'active' }),
+      rewardMinor,
+      rewardsEnabled: rewardMinor > 0,
+    };
   }
 
   async adminCreate(email: unknown, password: unknown, name: unknown, roles: unknown): Promise<PublicUser> {
@@ -127,7 +173,7 @@ export class UserService {
     return toPublic(user);
   }
 
-  private async create(email: string, password: string, name: string, roles: Role[]): Promise<UserDoc> {
+  private async create(email: string, password: string, name: string, roles: Role[], referredBy?: string): Promise<UserDoc> {
     const now = new Date();
     const doc: UserDoc = {
       _id: randomUUID(),
@@ -138,6 +184,7 @@ export class UserService {
       status: 'active',
       createdAt: now,
       updatedAt: now,
+      ...(referredBy ? { referredBy } : {}),
     };
     try {
       await this.users.insertOne(doc);

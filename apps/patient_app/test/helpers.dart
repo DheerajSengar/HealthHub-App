@@ -56,8 +56,13 @@ class FakeAuthRepository implements AuthRepository {
     return loginResult;
   }
 
+  String? lastReferralCode;
+
   @override
-  Future<AuthUser> register(String name, String email, String password) async => loginResult;
+  Future<AuthUser> register(String name, String email, String password, {String? referralCode}) async {
+    lastReferralCode = referralCode;
+    return loginResult;
+  }
 
   @override
   Future<AuthUser?> restore() async => restored;

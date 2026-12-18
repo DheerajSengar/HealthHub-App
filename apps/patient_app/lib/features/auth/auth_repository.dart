@@ -4,7 +4,7 @@ import 'package:patient_app/features/auth/auth_models.dart';
 
 abstract class AuthRepository {
   Future<AuthUser> login(String email, String password);
-  Future<AuthUser> register(String name, String email, String password);
+  Future<AuthUser> register(String name, String email, String password, {String? referralCode});
   Future<AuthUser?> restore();
   Future<void> logout();
 
@@ -34,10 +34,11 @@ class HttpAuthRepository implements AuthRepository {
       });
 
   @override
-  Future<AuthUser> register(String name, String email, String password) => guard(() async {
+  Future<AuthUser> register(String name, String email, String password, {String? referralCode}) => guard(() async {
+        final code = referralCode?.trim() ?? '';
         final res = await _api.identity.post<Map<String, dynamic>>(
           '/v1/auth/register',
-          data: {'name': name.trim(), 'email': email.trim(), 'password': password},
+          data: {'name': name.trim(), 'email': email.trim(), 'password': password, if (code.isNotEmpty) 'referralCode': code},
         );
         return _complete(res.data!);
       });

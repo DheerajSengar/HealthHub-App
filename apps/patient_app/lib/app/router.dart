@@ -8,6 +8,7 @@ import 'package:patient_app/features/auth/login_page.dart';
 import 'package:patient_app/features/auth/register_page.dart';
 import 'package:patient_app/features/emergency/emergency_sheet.dart';
 import 'package:patient_app/features/health/health_models.dart';
+import 'package:patient_app/features/onboarding/onboarding.dart';
 import 'package:patient_app/features/health/health_page.dart';
 import 'package:patient_app/features/labs/lab_checkout_page.dart';
 import 'package:patient_app/features/labs/lab_orders_page.dart';
@@ -18,6 +19,7 @@ import 'package:patient_app/features/profile/addresses_page.dart';
 import 'package:patient_app/features/profile/edit_profile_page.dart';
 import 'package:patient_app/features/profile/family_page.dart';
 import 'package:patient_app/features/profile/profile_page.dart';
+import 'package:patient_app/features/referral/referral.dart';
 import 'package:patient_app/features/settings/about_pages.dart';
 import 'package:patient_app/features/settings/change_password_page.dart';
 import 'package:patient_app/features/settings/delete_account_page.dart';
@@ -29,7 +31,10 @@ import 'package:patient_app/features/scheduling/doctors_page.dart';
 import 'package:patient_app/providers.dart';
 
 /// Pure function so the auth guard can be unit-tested without building any widgets.
-String? authRedirect(AuthStatus status, String location) {
+String? authRedirect(AuthStatus status, String location, {bool onboarded = true}) {
+  // First launch: the welcome pages come before sign-in. Once seen (or skipped) they never come back.
+  if (status == AuthStatus.unauthenticated && !onboarded) return location == '/welcome' ? null : '/welcome';
+  if (location == '/welcome') return status == AuthStatus.unknown ? '/splash' : (status == AuthStatus.authenticated ? '/home' : '/login');
   final onAuthScreen = location == '/login' || location == '/register' || location == '/forgot';
   switch (status) {
     case AuthStatus.unknown:
@@ -46,14 +51,16 @@ final routerProvider = Provider<GoRouter>((ref) {
   // Only a change of sign-in STATUS can change where the person belongs. Refreshing on every auth change (e.g. a
   // rename in Edit profile) made go_router re-apply the old location and push the page they had just closed.
   ref.listen(authProvider.select((s) => s.status), (_, _) => refresh.value++);
+  ref.listen(onboardedProvider, (_, _) => refresh.value++);
   ref.onDispose(refresh.dispose);
 
   final router = GoRouter(
     initialLocation: '/splash',
     refreshListenable: refresh,
-    redirect: (context, state) => authRedirect(ref.read(authProvider).status, state.matchedLocation),
+    redirect: (context, state) => authRedirect(ref.read(authProvider).status, state.matchedLocation, onboarded: ref.read(onboardedProvider)),
     routes: [
       GoRoute(path: '/splash', builder: (_, _) => const _Splash()),
+      GoRoute(path: '/welcome', builder: (_, _) => const WelcomePage()),
       GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
       GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
       GoRoute(path: '/forgot', builder: (_, _) => const ForgotPasswordPage()),
@@ -69,6 +76,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/profile/addresses', builder: (_, _) => const AddressesPage()),
       GoRoute(path: '/profile/addresses/new', builder: (_, _) => const AddressFormPage()),
       GoRoute(path: '/profile/addresses/:id', builder: (_, s) => AddressFormPage(addressId: s.pathParameters['id'])),
+      GoRoute(path: '/profile/refer', builder: (_, _) => const ReferralPage()),
       GoRoute(path: '/profile/settings', builder: (_, _) => const SettingsPage()),
       GoRoute(path: '/profile/settings/password', builder: (_, _) => const ChangePasswordPage()),
       GoRoute(path: '/profile/settings/delete', builder: (_, _) => const DeleteAccountPage()),

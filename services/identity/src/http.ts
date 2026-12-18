@@ -121,7 +121,7 @@ class IdentityController {
   @Header('Cache-Control', 'no-store')
   register(@Body() body: Record<string, unknown>, @Req() req: AuthedRequest) {
     // Any "role" field in the body is ignored on purpose.
-    return this.s.users.register(body?.email, body?.password, body?.name, req.ip ?? 'unknown');
+    return this.s.users.register(body?.email, body?.password, body?.name, req.ip ?? 'unknown', body?.referralCode);
   }
 
   @Post('v1/auth/login')
@@ -190,6 +190,13 @@ class IdentityController {
   @Header('Cache-Control', 'no-store')
   me(@Req() req: AuthedRequest) {
     return this.s.users.me(req.user!.id);
+  }
+
+  @Get('v1/me/referral')
+  @UseGuards(AuthGuard)
+  @Header('Cache-Control', 'no-store')
+  referral(@Req() req: AuthedRequest) {
+    return this.s.users.referral(req.user!.id);
   }
 
   // ----- profile, family members, addresses: always the caller's own (the id comes from the token, never the URL) -----

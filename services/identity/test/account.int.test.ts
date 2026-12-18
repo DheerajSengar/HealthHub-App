@@ -302,3 +302,41 @@ test('a staff account cannot delete itself through the app', async () => {
   assert.equal(r.status, 403);
   assert.equal((await r.json()).code, 'STAFF_ACCOUNT');
 });
+
+// ------------------------------------------------------------------ refer & earn
+test('referral: a code is made once, never changes, and counts friends who join with it', async () => {
+  const a = await person();
+  const r1 = await (await call('GET', '/v1/me/referral', undefined, a.access)).json();
+  assert.match(r1.code, /^[A-HJKMNP-Z2-9]{8}$/);
+  assert.equal(r1.friendsJoined, 0);
+  assert.equal(r1.rewardsEnabled, false, 'no reward is promised until one is set');
+  assert.equal((await (await call('GET', '/v1/me/referral', undefined, a.access)).json()).code, r1.code);
+
+  const email = `friend-${randomUUID().slice(0, 6)}@example.com`;
+  const joined = await call('POST', '/v1/auth/register', { email, password: PW, name: 'Friend', referralCode: ` ${r1.code.toLowerCase().slice(0, 4)}-${r1.code.slice(4)} ` });
+  assert.equal(joined.status, 201, 'lower case, spaces and a dash are forgiven');
+  assert.equal((await (await call('GET', '/v1/me/referral', undefined, a.access)).json()).friendsJoined, 1);
+
+  const bad = await call('POST', '/v1/auth/register', { email: `x-${randomUUID().slice(0, 6)}@example.com`, password: PW, name: 'X', referralCode: 'ZZZZZZZZ' });
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).message, /referral code/);
+  assert.equal((await call('POST', '/v1/auth/register', { email: `y-${randomUUID().slice(0, 6)}@example.com`, password: PW, name: 'Y', referralCode: { $ne: 1 } })).status, 400);
+  const none = await call('POST', '/v1/auth/register', { email: `z-${randomUUID().slice(0, 6)}@example.com`, password: PW, name: 'Z', referralCode: '' });
+  assert.equal(none.status, 201, 'an empty code is the same as none');
+});
+
+test('referral: needs sign-in, and each person gets a different code', async () => {
+  assert.equal((await call('GET', '/v1/me/referral')).status, 401);
+  const [a, b] = [await person(), await person()];
+  const ca = (await (await call('GET', '/v1/me/referral', undefined, a.access)).json()).code;
+  const cb = (await (await call('GET', '/v1/me/referral', undefined, b.access)).json()).code;
+  assert.notEqual(ca, cb);
+});
+
+test('referral: a deleted account takes its code with it, so the code stops working', async () => {
+  const a = await person();
+  const code = (await (await call('GET', '/v1/me/referral', undefined, a.access)).json()).code;
+  assert.equal((await call('POST', '/v1/me/delete', { password: PW }, a.access)).status, 204);
+  const r = await call('POST', '/v1/auth/register', { email: `late-${randomUUID().slice(0, 6)}@example.com`, password: PW, name: 'Late', referralCode: code });
+  assert.equal(r.status, 400);
+});

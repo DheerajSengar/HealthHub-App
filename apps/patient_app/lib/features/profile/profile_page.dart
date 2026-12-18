@@ -104,6 +104,12 @@ class ProfilePage extends ConsumerWidget {
                 onTap: () => context.go('/health'),
               ),
               InfoCard(
+                icon: Icons.card_giftcard_outlined,
+                title: 'Refer & earn',
+                subtitle: 'Invite friends to CareConnect',
+                onTap: () => context.push('/profile/refer'),
+              ),
+              InfoCard(
                 icon: Icons.settings_outlined,
                 title: 'Settings',
                 subtitle: 'Password, privacy, emergency numbers, delete account',
