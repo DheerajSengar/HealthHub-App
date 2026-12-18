@@ -344,6 +344,21 @@ async function identityProfile() {
   check('a bad pincode is 400', badPin.status === 400);
   const noauth = await api('GET', `${IDENTITY}/v1/me/addresses`);
   check('addresses need a token', noauth.status === 401);
+
+  // Refer and earn
+  const ref1 = await api('GET', `${IDENTITY}/v1/me/referral`, { token: p.token });
+  const ref2 = await api('GET', `${IDENTITY}/v1/me/referral`, { token: p.token });
+  check('a person has a referral code, and it stays the same', ref1.status === 200 && /^[A-Z2-9]{8}$/.test(ref1.json?.code ?? '') && ref1.json.code === ref2.json?.code, `(${ref1.status} ${ref1.json?.code})`);
+  check('rewards are reported off while no reward is funded', ref1.json?.rewardsEnabled === false);
+  const refOther = await api('GET', `${IDENTITY}/v1/me/referral`, { token: o.token });
+  check('two people never share a code', refOther.status === 200 && refOther.json.code !== ref1.json.code);
+  check('referral needs a token', (await api('GET', `${IDENTITY}/v1/me/referral`)).status === 401);
+  const withCode = await api('POST', `${IDENTITY}/v1/auth/register`, { body: { email: newEmail('referred'), password: STRONG, name: 'Check referred', referralCode: ref1.json.code.toLowerCase() } });
+  check('signing up with a friend\'s code works (any letter case)', withCode.status === 201, `(${withCode.status} ${withCode.text})`);
+  const badCode = await api('POST', `${IDENTITY}/v1/auth/register`, { body: { email: newEmail('badref'), password: STRONG, name: 'Check bad', referralCode: 'ZZZZZZZZ' } });
+  check('an unknown referral code is refused, no account made', badCode.status === 400 || badCode.status === 422, `(${badCode.status})`);
+  const retry = await api('POST', `${IDENTITY}/v1/auth/login`, { body: { email: newEmail('badref'), password: STRONG } });
+  check('the refused sign-up left no account behind', retry.status === 401, `(${retry.status})`);
 }
 
 async function directory() {
