@@ -11,6 +11,8 @@ import 'package:patient_app/features/auth/auth_repository.dart';
 import 'package:patient_app/features/billing/billing_repository.dart';
 import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/health/health_repository.dart';
+import 'package:patient_app/features/labs/labs_models.dart';
+import 'package:patient_app/features/labs/labs_repository.dart';
 import 'package:patient_app/features/profile/profile_models.dart';
 import 'package:patient_app/features/profile/profile_repository.dart';
 import 'package:patient_app/features/scheduling/scheduling_models.dart';
@@ -100,6 +102,51 @@ final conversationsProvider = FutureProvider.autoDispose<List<Conversation>>((re
   return ref.watch(assistantRepositoryProvider).conversations();
 });
 
+final labsRepositoryProvider = Provider<LabsRepository>((ref) => HttpLabsRepository(ref.watch(apiProvider)));
+
+final labInfoProvider = FutureProvider.autoDispose<LabInfo>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(labsRepositoryProvider).info();
+});
+
+/// The whole catalogue (a few dozen entries): searching and filtering happen on the phone.
+final labCatalogProvider = FutureProvider.autoDispose<List<LabItem>>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(labsRepositoryProvider).catalog();
+});
+
+final labSlotsProvider = FutureProvider.autoDispose<List<LabSlot>>((ref) => ref.watch(labsRepositoryProvider).slots());
+
+final labOrdersProvider = FutureProvider.autoDispose<List<LabOrder>>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(labsRepositoryProvider).orders();
+});
+
+final labOrderProvider = FutureProvider.autoDispose.family<LabOrder, String>((ref, id) => ref.watch(labsRepositoryProvider).order(id));
+
+final labReportProvider = FutureProvider.autoDispose.family<LabReport, String>((ref, id) => ref.watch(labsRepositoryProvider).report(id));
+
+/// How often an open lab order is re-checked while its page is showing.
+final labPollIntervalProvider = Provider<Duration>((ref) => const Duration(seconds: 10));
+
+/// The ids of the tests and packages in the cart. Starts empty again when a different person signs in.
+class LabCart extends Notifier<List<String>> {
+  @override
+  List<String> build() {
+    ref.watch(authProvider.select((s) => s.user?.id));
+    return const [];
+  }
+
+  bool has(String id) => state.contains(id);
+  void add(String id) {
+    if (!state.contains(id)) state = [...state, id];
+  }
+
+  void remove(String id) => state = [for (final i in state) if (i != id) i];
+  void clear() => state = const [];
+}
+
+final labCartProvider = NotifierProvider<LabCart, List<String>>(LabCart.new);
 /// Opens the phone's dialler (it does not place the call). False when the device has none.
 final dialProvider = Provider<Future<bool> Function(String)>((ref) => (number) => launchUrl(Uri(scheme: 'tel', path: number)));
 

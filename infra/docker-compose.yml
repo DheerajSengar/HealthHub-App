@@ -141,6 +141,21 @@ services:
       mongo: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
 
+  diagnostics:
+    build: { context: .., dockerfile: services/diagnostics/Dockerfile }
+    profiles: ["full"]
+    environment:
+      PORT: 3005
+      JWT_ISSUER: http://identity:3002
+      JWKS_URL: http://identity:3002/.well-known/jwks.json
+      MONGO_URL: mongodb://mongo:27017/?directConnection=true
+      MONGO_DB: careconnect_diagnostics
+      AMQP_URL: amqp://careconnect:dev_only_password@rabbitmq:5672
+      # No real lab is connected, so booking answers 501 until one is. LAB_DEMO=1 (made-up reports) is refused in production.
+    ports: ["127.0.0.1:3005:3005"]
+    depends_on:
+      mongo: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
 volumes:
   mongodata:
   miniodata:

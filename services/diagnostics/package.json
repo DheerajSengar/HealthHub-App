@@ -1,0 +1,31 @@
+{
+  "name": "diagnostics-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "dev": "tsx watch src/main.ts",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:int": "tsx --test test/http.int.test.ts"
+  },
+  "dependencies": {
+    "@careconnect/eventbus": "file:../../libs/eventbus",
+    "@careconnect/platform": "file:../../libs/platform",
+    "@nestjs/common": "^12.7.3",
+    "@nestjs/core": "^12.7.3",
+    "@nestjs/platform-express": "^12.7.3",
+    "mongodb": "^7.10.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "jose": "^5.9.0",
+    "mongodb-memory-server": "^12.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.5.0"
+  }
+}

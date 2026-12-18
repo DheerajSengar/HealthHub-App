@@ -12,6 +12,7 @@ services/identity/     accounts, RS256 tokens, rotating refresh tokens, JWKS
 services/scheduling/   doctors, slots, booking, state machine, outbox, payment-event consumer
 services/billing/      one payment per appointment, sandbox provider, refunds, outbox
 services/assistant/    health chat: guide search, emergency rules, optional AI, stored conversations
+services/diagnostics/  lab tests: catalogue, collection slots, orders, DEMO lab pipeline and reports
 dev/                  Docker-free dev stack (runs all four services) + seed data + e2e script
 apps/patient_app/     Flutter patient app (Riverpod, go_router, Dio)
 ```
@@ -23,8 +24,9 @@ apps/patient_app/     Flutter patient app (Riverpod, go_router, Dio)
 |---|---|---|
 | Identity | `careconnect_identity` | `users`, `refresh_tokens`, `profile_members`, `profile_addresses` |
 | Scheduling | `careconnect_scheduling` | `appointments` (events wait in its `pendingEvents` array until the relay publishes them), `doctor_settings`, `processed_events` |
-| Billing | `careconnect_billing` | `payments`, `wallets` |
+| Billing | `careconnect_billing` | `payments`, `wallets`, `topups` |
 | Assistant | `careconnect_assistant` | `conversations`, `messages`, `assistant_settings` |
+| Diagnostics | `careconnect_diagnostics` | `lab_orders`, `lab_slots` |
 | Event bus | `careconnect_bus` | `bus_subscriptions`, `bus_deliveries` |
 
 - Start: `docker compose -f infra/docker-compose.yml up -d mongo rabbitmq`
@@ -145,6 +147,23 @@ There are two providers. The **sandbox** is enabled by `PAYMENTS_SANDBOX=1` and 
 - Paying a visit from the wallet takes the fee with the same lock that stops double card charges and does not use up a card attempt. If the hold ended while paying, the money is given back at once. If the server dies between taking the money and marking the payment paid, voiding the payment (hold expiry or cancel) gives the money back.
 - A payment is refunded to where the money came from: wallet-paid goes back to the wallet, online-paid goes back through the gateway (`PaymentRefunded.refundedTo`). Events (`WalletCredited`, `WalletDebited`) carry ids and amounts only.
 
+## Diagnostics service (port 3005): lab tests
+
+**There is no real laboratory behind this yet.** The service is a complete booking flow with a *simulated* lab, switched on only by `LAB_DEMO=1` (the dev stack sets it; the service refuses to start with it in production). Without it, booking answers `501 LAB_NOT_CONFIGURED`. Every report carries `demo: true` and the app shows "Demo values. Not from a real lab." Values are made up, deterministic per order, about three in four inside the typical range. Prices, test names and ranges are placeholders until a lab partner supplies real ones. Payment is **at collection** (the person pays the collector), so nothing is charged online and Billing is not involved; online prepay is a later step.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | /v1/labs | availability, categories, collection fee rule, demo notice |
+| GET | /v1/labs/catalog?q=&category= , /catalog/:id | tests and packages (a package lists its tests) |
+| GET | /v1/labs/slots | 2-hour windows for the next 7 days (at least 3 hours ahead), with places left |
+| POST | /v1/labs/orders | `{orderId (UUID), items[], patient{name,memberId?,relation?,gender?,birthYear?}, address{...}, slotStart}`; 201, or 200 for a repeat of the same booking; 422 `IDEMPOTENCY_CONFLICT` if the id was used for a different one; 409 `SLOT_FULL`, `SLOT_INVALID`, `TOO_MANY_OPEN`; 400 `DUPLICATE_TEST`, `UNKNOWN_ITEM`. The price is worked out here (â‚¹50 collection fee under â‚¹500), never taken from the app |
+| GET | /v1/labs/orders, /:id | the person's own orders, with a status timeline |
+| POST | /v1/labs/orders/:id/cancel | only before the sample is collected; gives the place back |
+| GET | /v1/labs/orders/:id/report | 409 `REPORT_NOT_READY` until `REPORT_READY` |
+
+Pipeline: `BOOKED -> COLLECTOR_ASSIGNED -> SAMPLE_COLLECTED -> PROCESSING -> REPORT_READY` (a timer every `LAB_STEP_SECONDS`, 20 in dev), or `CANCELLED`. A window holds at most 4 collections, decided by one atomic update, so simultaneous bookings cannot overbook it. Orders are keyed by `userId:orderId`, so another person's order is simply "not found". The service consumes `UserDeleted` and removes that person's orders. Logs hold ids and codes only, never addresses, names or results.
+
+Not done: a real lab, online payment, report PDF download, rescheduling.
 ## Assistant service (port 3004)
 The health chat behind the floating bubble. It answers from a built-in guide of short articles (`src/knowledge/articles.ts`) and says it does not know when the guide does not cover a question.
 
@@ -194,7 +213,7 @@ Needs Node 20.19+ (NestJS 12 and the MongoDB 7 driver require it), a local Mongo
 ```
 cd libs/eventbus && npm install && npm run build           # once, and after editing the library
 cd ../platform && npm install && npm run build            # same
-cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + Assistant :3004 + seed data, bound to 127.0.0.1
+cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + Assistant :3004 + Diagnostics :3005 + seed data, bound to 127.0.0.1
 npm run e2e                                                # (second terminal) book, pay, decline, cancel, expire against the live stack
 npm run api:check                                          # (second terminal) 202 checks: every endpoint, bad input, other people's data, forged tokens, limits
 npm run db:report                                          # (second terminal) what each service stored, and that nothing is in the wrong database
@@ -204,6 +223,7 @@ adb reverse tcp:3001 tcp:3001                              # so the phone's loca
 adb reverse tcp:3002 tcp:3002
 adb reverse tcp:3003 tcp:3003
 adb reverse tcp:3004 tcp:3004
+adb reverse tcp:3005 tcp:3005
 flutter run
 ```
 Seeded dev accounts (password `DevOnly!Passw0rd`, public: keep the stack on localhost): `patient@careconnect.test`, `admin@careconnect.test`, and doctors `dr.rao` / `dr.shah` / `dr.iyer` at `@careconnect.test`.

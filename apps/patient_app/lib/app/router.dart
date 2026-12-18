@@ -9,6 +9,9 @@ import 'package:patient_app/features/auth/register_page.dart';
 import 'package:patient_app/features/emergency/emergency_sheet.dart';
 import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/health/health_page.dart';
+import 'package:patient_app/features/labs/lab_checkout_page.dart';
+import 'package:patient_app/features/labs/lab_orders_page.dart';
+import 'package:patient_app/features/labs/labs_page.dart';
 import 'package:patient_app/features/home/home_page.dart';
 import 'package:patient_app/features/profile/address_form_page.dart';
 import 'package:patient_app/features/profile/addresses_page.dart';
@@ -72,6 +75,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/profile/settings/privacy', builder: (_, _) => const PrivacyPage()),
       GoRoute(path: '/profile/settings/about', builder: (_, _) => const AboutPage()),
       GoRoute(path: '/assistant', builder: (_, _) => const AssistantPage()),
+      GoRoute(path: '/labs', builder: (_, _) => const LabsPage()),
+      GoRoute(path: '/labs/checkout', builder: (_, _) => const LabCheckoutPage()),
+      GoRoute(path: '/labs/orders', builder: (_, _) => const LabOrdersPage()),
+      GoRoute(path: '/labs/orders/:id', builder: (_, s) => LabOrderPage(orderId: s.pathParameters['id']!)),
+      GoRoute(path: '/labs/orders/:id/report', builder: (_, s) => LabReportPage(orderId: s.pathParameters['id']!)),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => _Shell(shell: shell),
         branches: [

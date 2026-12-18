@@ -175,3 +175,10 @@ NestJS (TypeScript) services, MongoDB per service (database-per-service; a stand
 - **Money that should not be kept is given back automatically:** a payment after the hold ended, a second payment for one visit, a top-up that would overfill the wallet. Refunds carry an idempotency key.
 - **Configuration fails closed:** a partial Razorpay setting stops the service; a live key is refused outside production; the gateway address can only be overridden outside production (for the test stand-in); the sandbox stays refused in production.
 - **Not yet proven against the real service** (see README): it needs a test-mode run with real `rzp_test_` keys.
+## ADR-009: Lab tests are a separate Diagnostics service with a simulated lab
+
+**Decision.** Lab tests live in their own service (`services/diagnostics`, port 3005, database `careconnect_diagnostics`). A simulated lab (`LAB_DEMO=1`, development only) moves orders along and writes clearly labelled DEMO reports. Payment is at sample collection.
+
+**Why.** Booking, slots, status and reports are a different business capability from visits and money, and a real partner lab will plug in behind this service without touching the others. No real lab account exists, so inventing results is only acceptable when it can never be mistaken for real: `demo: true` on every report, a banner in the app, and a refusal to run in production. Paying the collector avoids tying Billing (whose payments are keyed on an appointment) to a second kind of order.
+
+**Consequences.** Replacing the simulator with a partner means a new adapter and webhook; the catalogue and prices must come from them. Online prepay needs Billing to support more than appointments.

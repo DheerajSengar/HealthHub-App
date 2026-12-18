@@ -1,5 +1,5 @@
 // Black-box API check against the RUNNING dev stack (start it first: `npm start`; run with `npm run api:check`).
-// Calls every public endpoint of Identity, Scheduling, Billing and Assistant over HTTP, exactly as the app does, and asserts
+// Calls every public endpoint of Identity, Scheduling, Billing, Assistant and Diagnostics over HTTP, exactly as the app does, and asserts
 // the behaviour a real launch needs: happy paths, bad input (never a 500), who may do what, abuse limits, and the
 // booking -> payment -> visit lifecycle across the services and the event bus.
 //
@@ -14,7 +14,8 @@ const IDENTITY = process.env.IDENTITY_URL ?? 'http://127.0.0.1:3002';
 const SCHEDULING = process.env.SCHEDULING_URL ?? 'http://127.0.0.1:3001';
 const BILLING = process.env.BILLING_URL ?? 'http://127.0.0.1:3003';
 const ASSISTANT = process.env.ASSISTANT_URL ?? 'http://127.0.0.1:3004';
-for (const u of [IDENTITY, SCHEDULING, BILLING, ASSISTANT]) {
+const DIAGNOSTICS = process.env.DIAGNOSTICS_URL ?? 'http://127.0.0.1:3005';
+for (const u of [IDENTITY, SCHEDULING, BILLING, ASSISTANT, DIAGNOSTICS]) {
   if (!['127.0.0.1', 'localhost', '::1'].includes(new URL(u).hostname)) throw new Error(`Refusing to run against a non-local host: ${u}`);
 }
 
@@ -167,12 +168,12 @@ let doctor2!: Acct & { specialty: string };
 
 async function health() {
   section('Health, headers and malformed requests');
-  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT]] as const) {
+  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT], ['diagnostics', DIAGNOSTICS]] as const) {
     const r = await api('GET', `${url}/healthz`);
     check(`${name} /healthz is 200`, r.status === 200 && r.json?.ok === true);
     check(`${name} does not advertise its framework (no x-powered-by)`, !r.headers.get('x-powered-by'));
   }
-  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT]] as const) {
+  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT], ['diagnostics', DIAGNOSTICS]] as const) {
     const r = await api('GET', `${url}/readyz`);
     check(`${name} /readyz checks its database and answers 200`, r.status === 200 && r.json?.ok === true, `(${r.status})`);
   }
@@ -593,6 +594,78 @@ async function tokensAreChecked() {
   check('an unsigned (alg none) token is rejected', (await fresh(noAlg)).status === 401);
 }
 
+/** A booking body for the lab service: the same shape the app sends. */
+const labBody = (items: string[], slotStart: string, extra: Record<string, unknown> = {}) => ({
+  orderId: randomUUID(),
+  items,
+  patient: { name: 'Api Check', relation: 'self' },
+  address: { contactName: 'Api Check', contactPhone: '9876543210', line1: '12 Lake Road', city: 'Pune', state: 'Maharashtra', pincode: '411001' },
+  slotStart,
+  ...extra,
+});
+
+async function labs() {
+  section('Diagnostics: lab tests (demo lab)');
+  const L = `${DIAGNOSTICS}/v1/labs`;
+  const info = await api('GET', L, { token: patientA.token });
+  check('info says it is a demo lab, payable at collection', info.status === 200 && info.json.demo === true && info.json.payment === 'pay_at_collection' && info.json.available === true, info.text.slice(0, 160));
+  const cat = await api('GET', `${L}/catalog?q=sugar`, { token: patientA.token });
+  check('the catalogue can be searched', cat.status === 200 && cat.json.items.length > 0, `(${cat.status})`);
+  check('a package lists its tests', (await api('GET', `${L}/catalog/pkg-basic`, { token: patientA.token })).json?.includes?.length >= 3);
+  check('an unknown test is 404', (await api('GET', `${L}/catalog/nope`, { token: patientA.token })).status === 404);
+
+  const slots = (await api('GET', `${L}/slots`, { token: patientA.token })).json.slots as { startAt: string; left: number }[];
+  check('collection windows are offered', slots.length > 10 && slots.every((s) => s.left >= 0));
+  const slot = slots.filter((s) => s.left > 0)[5].startAt;
+
+  const body = labBody(['cbc', 'fbs'], slot);
+  const made = await api('POST', `${L}/orders`, { token: patientA.token, body });
+  check('an order is booked (201) with a price worked out by the server', made.status === 201 && made.json.totalMinor === 49_000 && made.json.status === 'BOOKED', `(${made.status} ${made.text.slice(0, 160)})`);
+  const again = await api('POST', `${L}/orders`, { token: patientA.token, body });
+  check('booking again with the same id returns the same order (200)', again.status === 200 && again.json.id === made.json.id);
+  check('...but the same id for a different order is refused (422)', (await api('POST', `${L}/orders`, { token: patientA.token, body: { ...body, items: ['tsh'] } })).status === 422);
+  const forged = await api('POST', `${L}/orders`, { token: patientA.token, body: labBody(['cbc'], slot, { totalMinor: 1, priceMinor: 1 }) });
+  check('a price sent by the app is ignored', forged.status === 201 && forged.json.subtotalMinor === 35_000);
+
+  for (const [label, b, code] of [
+    ['no tests', labBody([], slot), 'VALIDATION'],
+    ['an unknown test', labBody(['nope'], slot), 'UNKNOWN_ITEM'],
+    ['a test twice (also inside a package)', labBody(['cbc', 'pkg-basic'], slot), 'DUPLICATE_TEST'],
+    ['a bad PIN code', labBody(['cbc'], slot, { address: { contactName: 'A B', contactPhone: '9876543210', line1: '12 Lake Road', city: 'Pune', state: 'MH', pincode: '12' } }), 'VALIDATION'],
+    ['a time in the past', labBody(['cbc'], new Date(Date.now() - 3600_000).toISOString()), 'SLOT_INVALID'],
+    ['an order id that is not a UUID', labBody(['cbc'], slot, { orderId: 'x' }), 'VALIDATION'],
+  ] as const) {
+    const r = await api('POST', `${L}/orders`, { token: patientA.token, body: b });
+    check(`bad booking (${label}) is refused with ${code}`, r.status >= 400 && r.status < 500 && r.json?.code === code && noLeak(r), `(${r.status} ${r.text.slice(0, 120)})`);
+  }
+  check('malformed JSON is 400', (await api('POST', `${L}/orders`, { token: patientA.token, raw: '{"items":' })).status === 400);
+
+  check("another person cannot read, cancel or fetch the report of my order", [
+    (await api('GET', `${L}/orders/${made.json.id}`, { token: patientB.token })).status,
+    (await api('POST', `${L}/orders/${made.json.id}/cancel`, { token: patientB.token })).status,
+    (await api('GET', `${L}/orders/${made.json.id}/report`, { token: patientB.token })).status,
+  ].every((s) => s === 404));
+  check('the report is not ready yet (409)', (await api('GET', `${L}/orders/${made.json.id}/report`, { token: patientA.token })).json?.code === 'REPORT_NOT_READY');
+  check('no token is 401, a doctor is 403', (await api('GET', `${L}/catalog`)).status === 401 && (await api('GET', `${L}/catalog`, { token: doctor1.token })).status === 403);
+
+  const slotsLeft = async () => ((await api('GET', `${L}/slots`, { token: patientA.token })).json.slots as { startAt: string; left: number }[]).find((s) => s.startAt === slot)!.left;
+  const held = await slotsLeft();
+  const cancelled = await api('POST', `${L}/orders/${forged.json.id}/cancel`, { token: patientA.token });
+  check('an order can be cancelled before collection', cancelled.status === 200 && cancelled.json.status === 'CANCELLED' && cancelled.json.payment.status === 'void');
+  check('...which gives the place back', (await slotsLeft()) === held + 1);
+
+  // The simulated lab moves the order along by itself (LAB_STEP_SECONDS, 20 s in the dev stack): wait for the report.
+  const ready = await until(async () => {
+    const o = (await api('GET', `${L}/orders/${made.json.id}`, { token: patientA.token })).json;
+    return o?.status === 'REPORT_READY' ? o : undefined;
+  }, 150_000);
+  check('the demo lab walks the order to REPORT_READY, step by step', !!ready && ['BOOKED', 'COLLECTOR_ASSIGNED', 'SAMPLE_COLLECTED', 'PROCESSING', 'REPORT_READY'].join() === ready.timeline.map((t: { status: string }) => t.status).join(), JSON.stringify(ready?.timeline));
+  check('once collected it is marked paid and cannot be cancelled (409)', ready?.payment?.status === 'paid' && (await api('POST', `${L}/orders/${made.json.id}/cancel`, { token: patientA.token })).json?.code === 'NOT_CANCELLABLE');
+  const rep = await api('GET', `${L}/orders/${made.json.id}/report`, { token: patientA.token });
+  check('the report is clearly DEMO and has flagged values', rep.status === 200 && rep.json.demo === true && /DEMO REPORT/.test(rep.json.notice) && rep.json.results.length === 5 && rep.json.results.every((r: { flag: string }) => ['low', 'normal', 'high'].includes(r.flag)));
+  check('the report never changes', JSON.stringify((await api('GET', `${L}/orders/${made.json.id}/report`, { token: patientA.token })).json.results) === JSON.stringify(rep.json.results));
+}
+
 async function assistant() {
   section('Assistant: the health chat');
   const A = `${ASSISTANT}/v1/assistant`;
@@ -682,6 +755,8 @@ async function account() {
   const asD = (p: string) => `${ASSISTANT}/v1/assistant${p}`;
   check('a family member and a chat exist before deletion', (await api('POST', `${IDENTITY}/v1/me/members`, { token: d.token, body: { id: randomUUID(), name: 'Deleted Child', relation: 'child', gender: 'female', birthYear: 2016 } })).status === 201
     && (await api('POST', asD('/messages'), { token: d.token, body: { conversationId: randomUUID(), messageId: randomUUID(), text: 'I have had fever since yesterday' } })).status === 200);
+  const labSlot = ((await api('GET', `${DIAGNOSTICS}/v1/labs/slots`, { token: d.token })).json.slots as { startAt: string; left: number }[]).filter((s) => s.left > 0)[7].startAt;
+  check('a lab order exists for the person about to delete their account', (await api('POST', `${DIAGNOSTICS}/v1/labs/orders`, { token: d.token, body: labBody(['tsh'], labSlot) })).status === 201);
   const topupId = randomUUID();
   check('test money in the wallet', (await api('POST', `${BILLING}/v1/wallet/topups`, { token: d.token, body: { topupId, amountMinor: 20_000 } })).status === 200);
 
@@ -709,6 +784,8 @@ async function account() {
   check('Billing removed the wallet after the event', !!walletGone);
   const chatsGone = await until(async () => ((await api('GET', asD('/conversations'), { token: d.token })).json?.conversations?.length === 0 ? true : undefined), 15_000);
   check('the Assistant forgot the chats after the event', !!chatsGone);
+  const labsGone = await until(async () => ((await api('GET', `${DIAGNOSTICS}/v1/labs/orders`, { token: d.token })).json?.orders?.length === 0 ? true : undefined), 15_000);
+  check('Diagnostics forgot the lab orders after the event', !!labsGone);
   const again = await api('POST', `${IDENTITY}/v1/auth/register`, { body: { email: d.email, password: STRONG, name: 'Someone New' } });
   check('the email address can be registered again, as a new person', again.status === 201 && again.json.user.id !== d.id, `(${again.status})`);
 }
@@ -734,6 +811,7 @@ async function main() {
   await guarded('visit lifecycle', visitLifecycle);
   await guarded('wallet', wallet);
   await guarded('assistant', assistant);
+  await guarded('labs', labs);
   await guarded('tokens', tokensAreChecked);
   await guarded('identity throttle', identityThrottle); // last: it makes this machine's address look suspicious for a while
 

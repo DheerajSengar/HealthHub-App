@@ -240,11 +240,11 @@ class _QuickActions extends StatelessWidget {
         children: [
           Expanded(child: _ActionTile(icon: Icons.medical_services_outlined, label: 'Find a doctor', route: '/doctors', push: true)),
           SizedBox(width: 10),
+          Expanded(child: _ActionTile(icon: Icons.science_outlined, label: 'Lab tests', route: '/labs', push: true)),
+          SizedBox(width: 10),
           Expanded(child: _ActionTile(icon: Icons.event_outlined, label: 'Visits', route: '/appointments', push: true)),
           SizedBox(width: 10),
           Expanded(child: _ActionTile(icon: Icons.monitor_heart_outlined, label: 'My health', route: '/health')),
-          SizedBox(width: 10),
-          Expanded(child: _ActionTile(icon: Icons.family_restroom_outlined, label: 'Family', route: '/profile/family', push: true)),
         ],
       );
 }

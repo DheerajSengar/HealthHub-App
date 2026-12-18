@@ -10,6 +10,7 @@ import 'package:patient_app/features/health/health_repository.dart';
 import 'package:patient_app/providers.dart';
 
 import 'helpers.dart';
+import 'labs_fakes.dart';
 
 final fixedNow = DateTime.utc(2030, 1, 10, 10);
 final visit = fixedNow.add(const Duration(days: 2));
@@ -30,6 +31,7 @@ class Harness {
   final auth = FakeAuthRepository()..restored = patientUser;
   final scheduling = FakeSchedulingRepository();
   final assistant = FakeAssistantRepository();
+  final labs = FakeLabsRepository();
   final dialled = <String>[];
   final checkout = FakeCheckoutLauncher();
   late final FakeBillingRepository billing;
@@ -51,6 +53,8 @@ class Harness {
         profileRepositoryProvider.overrideWithValue(profile),
         healthRepositoryProvider.overrideWithValue(LocalHealthRepository(MemoryLocalStore(), 'u1')),
         assistantRepositoryProvider.overrideWithValue(assistant),
+        labsRepositoryProvider.overrideWithValue(labs),
+        labPollIntervalProvider.overrideWithValue(const Duration(hours: 1)),
         dialProvider.overrideWithValue((n) async {
           dialled.add(n);
           return true;

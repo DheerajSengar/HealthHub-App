@@ -5,7 +5,7 @@
 // the first time) and its OWN database; the event bus has a database of its own too. Other databases on the server
 // are never touched. Browse them in Compass: careconnect_identity, careconnect_scheduling, careconnect_billing,
 // careconnect_assistant, careconnect_bus. `npm run db:report` checks that each one only holds its own service's data.
-// From a phone use `adb reverse tcp:3001 tcp:3001` (and 3002, 3003, 3004).
+// From a phone use `adb reverse tcp:3001 tcp:3001` (and 3002 to 3005).
 import { ChildProcess, spawn } from 'node:child_process';
 import { ADMIN_EMAIL, DEV_PASSWORD, seed } from './seed';
 import { SERVICE_NAMES, ServiceName, assertLocal, ensureEnvFile, readServiceEnv, resolveTargets, serviceDir } from './layout';
@@ -60,12 +60,14 @@ async function main() {
   start('scheduling');
   start('billing');
   start('assistant');
+  start('diagnostics', { LAB_DEMO: '1' });
 
   // /readyz asks each service's database, so "healthy" here means "can really serve".
   await waitFor('http://127.0.0.1:3002/readyz', 'identity');
   await waitFor('http://127.0.0.1:3001/readyz', 'scheduling');
   await waitFor('http://127.0.0.1:3003/readyz', 'billing');
   await waitFor('http://127.0.0.1:3004/readyz', 'assistant');
+  await waitFor('http://127.0.0.1:3005/readyz', 'diagnostics');
   await seed();
 
   const db = (owner: string) => targets.find((t) => t.owner === owner)?.db ?? '?';
@@ -74,19 +76,21 @@ async function main() {
  Identity    http://127.0.0.1:3002      Scheduling  http://127.0.0.1:3001
  Billing     http://127.0.0.1:3003      (sandbox gateway: no real money)
  Assistant   http://127.0.0.1:3004      (health guide; AI answers only with ASSISTANT_AI=anthropic)
+ Diagnostics http://127.0.0.1:3005      (lab tests: DEMO lab, made-up reports, pay at collection)
 
  MongoDB (one database per service, each with its own services/<name>/.env)
    ${db('identity').padEnd(24)} Identity    users, refresh_tokens, profile_members, profile_addresses
    ${db('scheduling').padEnd(24)} Scheduling  appointments, doctor_settings, processed_events
-   ${db('billing').padEnd(24)} Billing     payments, wallets
+   ${db('billing').padEnd(24)} Billing     payments, wallets, topups
    ${db('assistant').padEnd(24)} Assistant   conversations, messages, assistant_settings
+   ${db('diagnostics').padEnd(24)} Diagnostics lab_orders, lab_slots
    ${db('bus').padEnd(24)} event bus   bus_subscriptions, bus_deliveries (stands in for RabbitMQ)
 
  DEV logins (password for all: ${DEV_PASSWORD})
    patient@careconnect.test   dr.rao@careconnect.test
    dr.shah@careconnect.test   dr.iyer@careconnect.test   ${ADMIN_EMAIL}
 
- Phone over USB:  adb reverse tcp:3001 tcp:3001 && adb reverse tcp:3002 tcp:3002 && adb reverse tcp:3003 tcp:3003 && adb reverse tcp:3004 tcp:3004
+ Phone over USB:  adb reverse tcp:3001 tcp:3001 && adb reverse tcp:3002 tcp:3002 && adb reverse tcp:3003 tcp:3003 && adb reverse tcp:3004 tcp:3004 && adb reverse tcp:3005 tcp:3005
  Stop with Ctrl+C
 =====================================================================`);
 
