@@ -220,6 +220,12 @@ test('a doctor can open the consultation from 10 minutes before the slot, not da
   assert.equal((await started.json()).status, 'IN_CONSULT');
   assert.equal((await call('POST', `/v1/appointments/${created.id}/complete`, doc)).status, 201);
 
+  // Prescriptions learns from these two that a consultation began and ended (ids and times only, never a name).
+  const events = (await infra.col.appointments().findOne({ _id: created.id }))!.pendingEvents;
+  assert.deepEqual(events.map((e) => e.type).filter((t) => t === 'AppointmentStarted' || t === 'AppointmentCompleted'), ['AppointmentStarted', 'AppointmentCompleted']);
+  const startedEvent = events.find((e) => e.type === 'AppointmentStarted')!;
+  assert.deepEqual(Object.keys(startedEvent.payload as object).sort(), ['appointmentId', 'currency', 'doctorId', 'endAt', 'feeMinor', 'patientId', 'startAt']);
+
   // a visit whose time is long gone cannot be opened any more
   const late = await (await book('visit-2', 'docW', at(3, '11:00'))).json();
   await repo.transition(late.id, 'CONFIRMED', { actorRole: 'system' });

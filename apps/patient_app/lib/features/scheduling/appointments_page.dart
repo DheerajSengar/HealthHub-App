@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:patient_app/core/api/api_exception.dart';
 import 'package:patient_app/core/format.dart';
 import 'package:patient_app/features/billing/payment_sheet.dart';
@@ -143,6 +144,8 @@ class _AppointmentCardState extends ConsumerState<AppointmentCard> {
     final t = Theme.of(context);
     final status = _a.effectiveStatus(widget.now);
     final holding = status == AppointmentStatus.held;
+    // A visit the doctor wrote a prescription for gets a way to open it. A list that cannot be loaded just hides the button.
+    final prescription = ref.watch(prescriptionsProvider).value?.where((p) => p.appointmentId == _a.id).firstOrNull;
 
     return Card(
       margin: const EdgeInsets.only(top: 8),
@@ -182,6 +185,14 @@ class _AppointmentCardState extends ConsumerState<AppointmentCard> {
               Text(
                 'Slot held until ${formatTime(_a.holdExpiresAt)}. Pay ${formatMoney(_a.feeMinor, _a.currency)} to confirm.',
                 style: t.textTheme.bodySmall,
+              ),
+            ],
+            if (prescription != null) ...[
+              const SizedBox(height: 4),
+              TextButton.icon(
+                onPressed: () => context.push('/prescriptions/${prescription.id}'),
+                icon: const Icon(Icons.medication_outlined),
+                label: Text(prescription.isWithdrawn ? 'Prescription (withdrawn)' : 'View prescription'),
               ),
             ],
             if (!_confirming && (holding || _a.canCancel(widget.now))) ...[

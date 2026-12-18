@@ -24,6 +24,8 @@ import 'package:patient_app/features/profile/family_page.dart';
 import 'package:patient_app/features/profile/profile_page.dart';
 import 'package:patient_app/features/scan/scan_page.dart';
 import 'package:patient_app/features/referral/referral.dart';
+import 'package:patient_app/features/prescriptions/prescription_page.dart';
+import 'package:patient_app/features/prescriptions/prescriptions_page.dart';
 import 'package:patient_app/features/reminders/reminders_page.dart';
 import 'package:patient_app/features/settings/about_pages.dart';
 import 'package:patient_app/features/settings/change_password_page.dart';
@@ -85,6 +87,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/profile/refer', builder: (_, _) => const ReferralPage()),
       GoRoute(path: '/profile/content', builder: (_, _) => const ManageContentPage()),
       GoRoute(path: '/notifications', builder: (_, _) => const NotificationsPage()),
+      GoRoute(path: '/prescriptions', builder: (_, _) => const PrescriptionsPage()),
+      GoRoute(path: '/prescriptions/:id', builder: (_, s) => PrescriptionPage(prescriptionId: s.pathParameters['id']!)),
       GoRoute(path: '/profile/settings', builder: (_, _) => const SettingsPage()),
       GoRoute(path: '/profile/settings/password', builder: (_, _) => const ChangePasswordPage()),
       GoRoute(path: '/profile/settings/delete', builder: (_, _) => const DeleteAccountPage()),

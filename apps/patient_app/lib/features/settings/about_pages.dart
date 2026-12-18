@@ -35,7 +35,7 @@ class PrivacyPage extends StatelessWidget {
           children: const [
             _Section('Kept on our servers',
                 'Your account (name, email and anything you add such as phone, year of birth or gender), your family members, '
-                'saved addresses, your visits and payments, your wallet history, and your chats with the health guide.'),
+                'saved addresses, your visits and payments, your wallet history, the prescriptions your doctors wrote for you, and your chats with the health guide.'),
             _Section('Kept only on this phone',
                 'The health readings you record (sugar, blood pressure, weight, heart rate) are stored encrypted on this phone and are never sent to our servers. '
                 'If you lose or reset the phone, they are gone.'),
@@ -46,7 +46,8 @@ class PrivacyPage extends StatelessWidget {
                 'You can turn that off and delete your chat history in Settings at any time.'),
             _Section('Deleting your data',
                 'Settings, then Delete my account, removes your profile, family members, addresses, wallet and chats, and signs you out everywhere. '
-                'Records of past visits and payments may be kept for accounting, without your name or contact details.'),
+                'Records of past visits and payments may be kept for accounting, without your name or contact details. '
+                'Prescriptions stay with the clinic as the doctor\'s medical record, but are no longer linked to you.'),
             _Section('Please note',
                 'This page is a short summary of how the app works. The full privacy policy and terms are published by the service operator.'),
           ],

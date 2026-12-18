@@ -14,7 +14,8 @@ services/billing/      one payment per appointment, sandbox provider, refunds, o
 services/assistant/    health chat: guide search, emergency rules, optional AI, stored conversations
 services/diagnostics/  lab tests: catalogue, collection slots, orders, DEMO lab pipeline and reports
 services/content/      home slides and notices that an admin publishes (the bell and the carousel)
-dev/                  Docker-free dev stack (runs all four services) + seed data + e2e script
+services/prescriptions/  what a doctor prescribes after a visit; the patient reads it and adds the medicines to reminders
+dev/                  Docker-free dev stack (runs all seven services) + seed data + e2e script + a demo doctor visit
 apps/patient_app/     Flutter patient app (Riverpod, go_router, Dio)
 ```
 
@@ -29,6 +30,7 @@ apps/patient_app/     Flutter patient app (Riverpod, go_router, Dio)
 | Assistant | `careconnect_assistant` | `conversations`, `messages`, `assistant_settings` |
 | Diagnostics | `careconnect_diagnostics` | `lab_orders`, `lab_slots` |
 | Content | `careconnect_content` | `banners`, `notices` |
+| Prescriptions | `careconnect_prescriptions` | `visits` (who each visit is between and how far it got, built from Scheduling's events), `prescriptions` |
 | Event bus | `careconnect_bus` | `bus_subscriptions`, `bus_deliveries` |
 
 - Start: `docker compose -f infra/docker-compose.yml up -d mongo rabbitmq`
@@ -99,7 +101,7 @@ API (JWT bearer; roles `patient` / `doctor` / `admin`):
 
 `POST /v1/appointments` takes an optional `forMember: {id, name, relation}` (booking for a family member). It is stored as a **snapshot on the appointment**: Scheduling never reads Identity's data, and a later rename or delete of the family member does not rewrite history. The client supplies it, which can only mislabel the caller's own visit (the visit is still theirs and still billed to them). Names are kept **out of bus events** (tested), so Billing and other consumers never receive them. A retry with the same idempotency key **and the same request** returns the original booking; the same key with a different request is a 422 `IDEMPOTENCY_KEY_REUSED`.
 
-Booking rules (all tested): at most 3 unpaid holds per account (`TOO_MANY_HOLDS`); one person cannot have two overlapping visits (`OVERLAPPING_APPOINTMENT`), though a parent can book two family members at the same time; bookings reach at most 60 days ahead; a doctor can start a visit from 10 minutes before until 15 minutes after its slot (`TOO_EARLY` / `TOO_LATE`). A sweep every 30 s expires unpaid holds, marks a confirmed visit nobody started as NO_SHOW (`AppointmentNoShow`, which Billing **refunds in full**, because the platform cannot tell who failed to turn up), and completes a visit left open for 6 hours.
+Booking rules (all tested): at most 3 unpaid holds per account (`TOO_MANY_HOLDS`); one person cannot have two overlapping visits (`OVERLAPPING_APPOINTMENT`), though a parent can book two family members at the same time; bookings reach at most 60 days ahead; a doctor can start a visit from 10 minutes before until 15 minutes after its slot (`TOO_EARLY` / `TOO_LATE`). A sweep every 30 s expires unpaid holds, marks a confirmed visit nobody started as NO_SHOW (`AppointmentNoShow`, which Billing **refunds in full**, because the platform cannot tell who failed to turn up), and completes a visit left open for 6 hours. Starting and completing a visit announce **`AppointmentStarted`** and **`AppointmentCompleted`** (ids and times only, like the others), which the Prescriptions service uses to know when a doctor may write a prescription.
 
 There is no confirm endpoint: an appointment becomes CONFIRMED only when Scheduling receives `PaymentReceived` from Billing, and EXPIRED when it receives `PaymentFailed`.
 
@@ -166,6 +168,24 @@ What an **admin** publishes for everyone: the promo **slides** in the Home carou
 Checks on what an admin types: title 60 characters, subtitle 140, button text 24, notice title 80 and body 500 (too long is refused, never silently cut); theme, icon and notice kind come from fixed lists; **a slide opens an app screen from a fixed list, never a web address** (so a stolen admin login cannot point people at a look-alike site); a button needs a screen to open; a picture must be `https://`; at most 50 slides and 200 notices. Patients and doctors get 403 on every admin route.
 
 `CONTENT_SEED=1` (the dev stack sets it) adds four sample slides and one notice **only to an empty database**; the service refuses it in production, so real patients never see invented announcements. In the app, sign in as `manager@careconnect.test` (dev password) and open Profile, Manage home content. The patient app only lets in accounts that have the **patient** role, so this dev account has both **admin** and **patient**; a pure admin account such as `admin@careconnect.test` is turned away with 'This app is for patients' (a separate admin console is the proper long-term home for this screen).
+## Prescriptions service (port 3007): what the doctor prescribed
+
+After a consultation has started, the doctor writes a **prescription** for that visit: a diagnosis, up to 12 medicines (name, dose, parts of the day, number of days, instructions), advice and a follow-up. The patient reads it in the app (**Profile > My prescriptions**, the bell, or the visit card) and adds its medicines to **Medicine reminders** in one tap.
+
+The service never calls Scheduling. It keeps a small `visits` projection (appointment id, patient, doctor, how far it got) built from Scheduling's events, which now include **`AppointmentStarted`** and **`AppointmentCompleted`** next to the existing ones. A late, repeated or out-of-order event can never move a visit backwards. `UserDeleted` detaches the person's prescriptions (they stay as the doctor's medical record but point at nobody).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | /v1/prescriptions | the signed-in patient's own, newest first (patient role) |
+| GET | /v1/prescriptions/:id | one of their own. Someone else's id answers exactly like an unknown one (404) |
+| POST | /v1/doctor/prescriptions | doctor only, for their own visit once it is **in consultation or completed** (not before, never after a cancel or no-show). Client-made UUID `id`: a repeat returns the first (200). One prescription per visit (a second id is 409 `ALREADY_WRITTEN`: change the first instead). At most 200 a day per doctor |
+| GET / PUT | /v1/doctor/prescriptions/:id | a doctor's own; a change counts up `revision`, so the patient sees "updated" |
+| POST | /v1/doctor/prescriptions/:id/withdraw | "do not follow this": the patient keeps seeing that it existed and was withdrawn, but none of its contents |
+| GET | /v1/doctor/prescriptions | a doctor's own, newest first |
+
+- Everything a doctor types is checked and **refused, never cut** (a shortened instruction could be a dangerous one), and a rejected value is never echoed back. Logs hold ids and counts only, never a diagnosis or a medicine. The patient's view carries no doctor or patient id: the app finds the doctor from the visit it already has.
+- **In the app:** "Add to my reminders" makes one reminder per medicine that has parts of the day (morning 8:00 AM, afternoon 2:00 PM, evening 6:00 PM, night 9:00 PM; the person can change them), for as many days as the doctor wrote. A medicine taken only when needed gets none. A short course gets its exact alarms and **stops on its last day** even if the app is never opened again; longer or open-ended ones repeat daily and are marked finished when opened after their last day. Adding twice changes nothing and keeps the times the person set. If the doctor changes the prescription, the button becomes "Update my reminders"; if the doctor **withdraws** it, its reminders are switched off automatically, the bell says so, and the detail screen offers to remove them.
+- **There is no doctor screen yet:** the patient app turns doctors away, so a doctor uses the API. To see the patient side, run ``npm run demo:prescription`` in ``dev`` (see below).
 ## Diagnostics service (port 3005): lab tests
 
 **There is no real laboratory behind this yet.** The service is a complete booking flow with a *simulated* lab, switched on only by `LAB_DEMO=1` (the dev stack sets it; the service refuses to start with it in production). Without it, booking answers `501 LAB_NOT_CONFIGURED`. Every report carries `demo: true` and the app shows "Demo values. Not from a real lab." Values are made up, deterministic per order, about three in four inside the typical range. Prices, test names and ranges are placeholders until a lab partner supplies real ones. Payment is **at collection** (the person pays the collector), so nothing is charged online and Billing is not involved; online prepay is a later step.
@@ -238,18 +258,20 @@ Needs Node 20.19+ (NestJS 12 and the MongoDB 7 driver require it), a local Mongo
 ```
 cd libs/eventbus && npm install && npm run build           # once, and after editing the library
 cd ../platform && npm install && npm run build            # same
-cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + Assistant :3004 + Diagnostics :3005 + Content :3006 + seed data, bound to 127.0.0.1
+cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + Assistant :3004 + Diagnostics :3005 + Content :3006 + Prescriptions :3007 + seed data, bound to 127.0.0.1
 npm run e2e                                                # (second terminal) book, pay, decline, cancel, expire against the live stack
-npm run api:check                                          # (second terminal) 324 checks: every endpoint, bad input, other people's data, forged tokens, limits
+npm run demo:prescription                                  # (second terminal) plays a doctor's visit: a completed visit and a prescription for patient@careconnect.test
+npm run api:check                                          # (second terminal) 350 checks: every endpoint, bad input, other people's data, forged tokens, limits
 npm run db:report                                          # (second terminal) what each service stored, and that nothing is in the wrong database
 cd ../apps/patient_app
-flutter test                                               # 421 tests
+flutter test                                               # 452 tests
 adb reverse tcp:3001 tcp:3001                              # so the phone's localhost reaches this laptop
 adb reverse tcp:3002 tcp:3002
 adb reverse tcp:3003 tcp:3003
 adb reverse tcp:3004 tcp:3004
 adb reverse tcp:3005 tcp:3005
 adb reverse tcp:3006 tcp:3006
+adb reverse tcp:3007 tcp:3007
 flutter run
 ```
 Seeded dev accounts (password `DevOnly!Passw0rd`, public: keep the stack on localhost): `patient@careconnect.test`, `admin@careconnect.test`, and doctors `dr.rao` / `dr.shah` / `dr.iyer` at `@careconnect.test`.
@@ -287,6 +309,7 @@ Footer: a floating capsule, inset from the screen edges with the page showing ar
 - Built in phases from the reference app: **1 Wallet (done)**, then 2 lab-test ordering with home sample collection and a simulated tracking pipeline, 3 refer and earn, 4 notifications inbox and on-device medicine reminders, 5 splash and onboarding. Not planned until real accounts exist: phone-number OTP and Google sign-in (need an SMS provider and Google configuration), a real payment gateway, real lab partners, community, supplements, heart rate by camera, step counting, GPS. Anything that needs a real lab, courier or payment partner is a clearly labelled simulation.
 
 - **Medicine reminders** (Profile → Medicine reminders): name, optional dose, up to six daily times, switch on/off, edit, delete. They live **on the phone only** (encrypted, one list per signed-in user) and are scheduled as local notifications in India time (`flutter_local_notifications`, `timezone`); no server is involved. Alarms are *inexact* on purpose (Android may deliver a few minutes late; exact alarms need a special permission and drain the battery), they are set again after a restart, and they are cleared on sign-out and on account deletion. The lock screen shows "Time for a medicine" with no name unless the person turns the name on. The app asks for the notification permission when the first reminder is saved; if it is refused the reminder is kept and the screen says it cannot ring. This is a reminder aid, not medical advice. **Push notifications** from the server (visit changes, lab reports) are not built: they need a Firebase project and its keys.
+- **My prescriptions** (Profile, the visit card, the bell): the list, then one prescription with its medicines, advice and follow-up, read-only (only a doctor writes). **Add to my reminders** makes the reminders in one tap (see the Prescriptions service for the rules); the doctor is looked up from the person's own visits, so the service never tells the app who the doctor is. A withdrawn prescription shows no medicines, only what to do, and its reminders are switched off. Reminders made from a prescription say so and show their last day, and a finished course no longer rings.
 - **Refer & earn** (Profile): every account gets a code (`GET /v1/me/referral`, created on first use); sign-up takes an optional code and refuses unknown ones. Rewards are **off** (`REFERRAL_REWARD_MINOR=0`) until someone decides who funds them; the screen says so.
 - **Welcome screens:** four pages shown once on a fresh install (flag `ui.onboarded.v1`), with Skip.
 - **Health assistant:** a round chat button bottom-right on every tab opens a full page with suggestions, sources, related topics, call buttons for emergencies, Book a doctor, helpful / not helpful, and a history you can reopen or delete.
@@ -297,7 +320,7 @@ Footer: a floating capsule, inset from the screen edges with the page showing ar
 - **Manage home content** (Profile, admins only): a list of slides and notices with switches to show or hide, edit with a live preview, move up or down (or drag), delete with a confirmation. Only a person with the admin role sees the row, and the page refuses everyone else; the Content service enforces the same on every admin route. **The patient app only lets in accounts that have the patient role**, so a pure admin account is turned away ("This app is for patients"). For development, `manager@careconnect.test` (dev password) has both roles. In real use the clinic would give a staff member both roles until a separate admin console exists.
 
 ## Status
-- Verified by automated tests: shared platform library 15; Assistant 28 unit + 22 HTTP; Scheduling 20 unit + 38 integration (incl. the 8-way booking race, the booking rules, the payment events and booking for a family member); Billing 11 unit + 69 integration (incl. concurrent pay, refunds, late payments, and the wallet: 20 simultaneous debits, idempotent top-ups, refund to wallet vs card, crash recovery); event bus 10; Identity 18 unit + 51 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Flutter 421 (Home slides and notices, the admin screen for them, the bell and appointment alarms, the health and lab-journey diagrams, the floating footer, photo scan, labs, welcome pages, refer and earn, medicine reminders, the chat, API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member, wallet: top-up limits and retries, pay from wallet, stale-balance refresh).
-- Verified live with `npm run api:check`: 324 checks over HTTP against all six running services (including lab orders, referral codes and the Content service). Content also has 9 HTTP integration tests of its own. The compiled services were also run in production mode (production dependencies only) through the seed and the e2e.
+- Verified by automated tests: shared platform library 15; Assistant 28 unit + 22 HTTP; Scheduling 20 unit + 39 integration (incl. the 8-way booking race, the booking rules, the payment events and booking for a family member); Billing 11 unit + 69 integration (incl. concurrent pay, refunds, late payments, and the wallet: 20 simultaneous debits, idempotent top-ups, refund to wallet vs card, crash recovery); event bus 10; Identity 18 unit + 51 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Prescriptions 10 integration (who may write and read, event order, validation, change and withdraw, account deletion); Flutter 452 (prescriptions and the one-tap reminders, Home slides and notices, the admin screen for them, the bell and appointment alarms, the health and lab-journey diagrams, the floating footer, photo scan, labs, welcome pages, refer and earn, medicine reminders, the chat, API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member, wallet: top-up limits and retries, pay from wallet, stale-balance refresh).
+- Verified live with `npm run api:check`: 350 checks over HTTP against all seven running services (including lab orders, referral codes, the Content service and prescriptions). Content has 9 and Prescriptions 10 HTTP integration tests of their own. The compiled services were also run in production mode (production dependencies only) through the seed and the e2e.
 - Verified live against the running stack (`npm run e2e`, 31 steps): book, payment created from the event, decline, retry, confirm via event, cancel and refund, three declines and expiry, slot freed; the wallet (top-up, same id twice adds once, declined top-up, pay from wallet, cancel refunds to the wallet, empty wallet refused with the shortfall, wallets private to their owner, using throwaway users so your own wallet is untouched); plus killing and restarting Billing mid-flow. The wallet screens, Add money, paying from the wallet and a cancel were also driven on a real phone.
-- Not yet run: the RabbitMQ transport (needs a broker; none on the dev laptop), the Docker images (fixed and replayed step by step without Docker, never built by Docker: see the Docker section), a real payment gateway and webhook, Notification/Video/Records/Prescription services, doctor app, CI.
+- Not yet run: the RabbitMQ transport (needs a broker; none on the dev laptop), the Docker images (fixed and replayed step by step without Docker, never built by Docker: see the Docker section), a real payment gateway and webhook, Notification/Video/Records services, a doctor app (prescriptions are written through the API for now), CI.

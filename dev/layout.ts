@@ -11,7 +11,7 @@ export const root = resolve(__dirname, '..');
 /** The single database every service used before they were split. Never written to any more. */
 export const LEGACY_DB = 'Careconnect';
 
-export const SERVICE_NAMES = ['identity', 'scheduling', 'billing', 'assistant', 'diagnostics', 'content'] as const;
+export const SERVICE_NAMES = ['identity', 'scheduling', 'billing', 'assistant', 'diagnostics', 'content', 'prescriptions'] as const;
 export type ServiceName = (typeof SERVICE_NAMES)[number];
 
 export const SERVICES: Record<ServiceName, { port: number; collections: string[] }> = {
@@ -21,6 +21,7 @@ export const SERVICES: Record<ServiceName, { port: number; collections: string[]
   assistant: { port: 3004, collections: ['conversations', 'messages', 'assistant_settings'] },
   diagnostics: { port: 3005, collections: ['lab_orders', 'lab_slots'] },
   content: { port: 3006, collections: ['banners', 'notices'] },
+  prescriptions: { port: 3007, collections: ['visits', 'prescriptions'] },
 };
 
 export const BUS_COLLECTIONS = ['bus_subscriptions', 'bus_deliveries'];
@@ -42,7 +43,7 @@ export function readServiceEnv(name: ServiceName): Record<string, string> {
 }
 
 export interface Target {
-  /** "identity" | "scheduling" | "billing" | "assistant" | "bus" */
+  /** A service name (see SERVICE_NAMES) or "bus" */
   owner: string;
   url: string;
   db: string;
@@ -67,7 +68,7 @@ export function resolveTargets(): Target[] {
     targets.push({ owner: name, url: env.MONGO_URL, db: env.MONGO_DB, collections: SERVICES[name].collections });
     if (env.BUS_MONGO_DB) {
       busUrl ??= env.BUS_MONGO_URL ?? env.MONGO_URL;
-      if (busDb && busDb !== env.BUS_MONGO_DB) throw new Error('Scheduling and Billing must point at the SAME bus database');
+      if (busDb && busDb !== env.BUS_MONGO_DB) throw new Error('Every service that uses the event bus must point at the SAME bus database');
       busDb = env.BUS_MONGO_DB;
     }
   }

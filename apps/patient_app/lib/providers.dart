@@ -17,6 +17,8 @@ import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/health/health_repository.dart';
 import 'package:patient_app/features/labs/labs_models.dart';
 import 'package:patient_app/features/labs/labs_repository.dart';
+import 'package:patient_app/features/prescriptions/prescription_models.dart';
+import 'package:patient_app/features/prescriptions/prescription_repository.dart';
 import 'package:patient_app/features/profile/profile_models.dart';
 import 'package:patient_app/features/referral/referral.dart';
 import 'package:patient_app/features/profile/profile_repository.dart';
@@ -161,6 +163,14 @@ final referralRepositoryProvider = Provider<ReferralRepository>((ref) => HttpRef
 final referralProvider = FutureProvider.autoDispose<ReferralInfo>((ref) {
   ref.watch(authProvider.select((s) => s.user?.id));
   return ref.watch(referralRepositoryProvider).mine();
+});
+
+final prescriptionRepositoryProvider = Provider<PrescriptionRepository>((ref) => HttpPrescriptionRepository(ref.watch(apiProvider)));
+
+/// What the person's doctors prescribed, newest first. Refetches when a different person signs in.
+final prescriptionsProvider = FutureProvider.autoDispose<List<Prescription>>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(prescriptionRepositoryProvider).mine();
 });
 
 final contentRepositoryProvider = Provider<ContentRepository>((ref) => HttpContentRepository(ref.watch(apiProvider)));

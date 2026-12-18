@@ -266,6 +266,9 @@ const EVENT_FOR: Partial<Record<AppointmentStatus, string>> = {
   EXPIRED: 'AppointmentExpired',
   // The visit never took place: Billing refunds in full (a launch policy: we cannot tell whose fault it was).
   NO_SHOW: 'AppointmentNoShow',
+  // The consultation began / ended. Prescriptions needs both: a doctor can write a prescription once it has begun.
+  IN_CONSULT: 'AppointmentStarted',
+  COMPLETED: 'AppointmentCompleted',
 };
 
 /**

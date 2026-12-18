@@ -4,8 +4,8 @@
 // Microservice layout: every service has its OWN settings file (services/<name>/.env, created from .env.example
 // the first time) and its OWN database; the event bus has a database of its own too. Other databases on the server
 // are never touched. Browse them in Compass: careconnect_identity, careconnect_scheduling, careconnect_billing,
-// careconnect_assistant, careconnect_bus. `npm run db:report` checks that each one only holds its own service's data.
-// From a phone use `adb reverse tcp:3001 tcp:3001` (and 3002 to 3006).
+// careconnect_assistant, careconnect_diagnostics, careconnect_content, careconnect_prescriptions, careconnect_bus. `npm run db:report` checks that each one only holds its own service's data.
+// From a phone use `adb reverse tcp:3001 tcp:3001` (and 3002 to 3007).
 import { ChildProcess, spawn } from 'node:child_process';
 import { ADMIN_EMAIL, DEV_PASSWORD, seed } from './seed';
 import { SERVICE_NAMES, ServiceName, assertLocal, ensureEnvFile, readServiceEnv, resolveTargets, serviceDir } from './layout';
@@ -62,6 +62,7 @@ async function main() {
   start('assistant');
   start('diagnostics', { LAB_DEMO: '1' });
   start('content', { CONTENT_SEED: '1' });
+  start('prescriptions');
 
   // /readyz asks each service's database, so "healthy" here means "can really serve".
   await waitFor('http://127.0.0.1:3002/readyz', 'identity');
@@ -70,6 +71,7 @@ async function main() {
   await waitFor('http://127.0.0.1:3004/readyz', 'assistant');
   await waitFor('http://127.0.0.1:3005/readyz', 'diagnostics');
   await waitFor('http://127.0.0.1:3006/readyz', 'content');
+  await waitFor('http://127.0.0.1:3007/readyz', 'prescriptions');
   await seed();
 
   const db = (owner: string) => targets.find((t) => t.owner === owner)?.db ?? '?';
@@ -80,6 +82,7 @@ async function main() {
  Assistant   http://127.0.0.1:3004      (health guide; AI answers only with ASSISTANT_AI=anthropic)
  Diagnostics http://127.0.0.1:3005      (lab tests: DEMO lab, made-up reports, pay at collection)
  Content     http://127.0.0.1:3006      (home slides and notices; sample ones in an empty database; manage as the manager below)
+ Prescriptions http://127.0.0.1:3007    (a doctor writes after a visit; the patient reads it and adds the medicines to reminders)
 
  MongoDB (one database per service, each with its own services/<name>/.env)
    ${db('identity').padEnd(24)} Identity    users, refresh_tokens, profile_members, profile_addresses
@@ -88,6 +91,7 @@ async function main() {
    ${db('assistant').padEnd(24)} Assistant   conversations, messages, assistant_settings
    ${db('diagnostics').padEnd(24)} Diagnostics lab_orders, lab_slots
    ${db('content').padEnd(24)} Content     banners, notices
+   ${db('prescriptions').padEnd(24)} Prescriptions visits (from Scheduling's events), prescriptions
    ${db('bus').padEnd(24)} event bus   bus_subscriptions, bus_deliveries (stands in for RabbitMQ)
 
  DEV logins (password for all: ${DEV_PASSWORD})
@@ -95,7 +99,7 @@ async function main() {
    dr.shah@careconnect.test   dr.iyer@careconnect.test   ${ADMIN_EMAIL}
    manager@careconnect.test   (admin + patient: signs in to the app and sees Profile > Manage home content)
 
- Phone over USB:  adb reverse tcp:3001 tcp:3001 && adb reverse tcp:3002 tcp:3002 && adb reverse tcp:3003 tcp:3003 && adb reverse tcp:3004 tcp:3004 && adb reverse tcp:3005 tcp:3005 && adb reverse tcp:3006 tcp:3006
+ Phone over USB:  adb reverse tcp:3001 tcp:3001 && adb reverse tcp:3002 tcp:3002 && adb reverse tcp:3003 tcp:3003 && adb reverse tcp:3004 tcp:3004 && adb reverse tcp:3005 tcp:3005 && adb reverse tcp:3006 tcp:3006 && adb reverse tcp:3007 tcp:3007
  Stop with Ctrl+C
 =====================================================================`);
 

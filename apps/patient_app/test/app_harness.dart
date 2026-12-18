@@ -15,6 +15,7 @@ import 'package:patient_app/providers.dart';
 import 'content_fakes.dart';
 import 'helpers.dart';
 import 'labs_fakes.dart';
+import 'prescription_fakes.dart';
 
 final fixedNow = DateTime.utc(2030, 1, 10, 10);
 final visit = fixedNow.add(const Duration(days: 2));
@@ -37,6 +38,7 @@ class Harness {
   final scheduler = FakeReminderScheduler();
   final photos = FakePhotoPicker();
   final content = FakeContentRepository();
+  final prescriptions = FakePrescriptionRepository();
   final alarms = FakeAppointmentAlarmScheduler();
   final scan = FakeScanRepository();
   final MemoryLocalStore store;
@@ -72,6 +74,7 @@ class Harness {
         photoPickerProvider.overrideWithValue(photos),
         scanRepositoryProvider.overrideWithValue(scan),
         contentRepositoryProvider.overrideWithValue(content),
+        prescriptionRepositoryProvider.overrideWithValue(prescriptions),
         appointmentAlarmSchedulerProvider.overrideWithValue(alarms),
         carouselIntervalProvider.overrideWithValue(carouselEvery),
         initialOnboardedProvider.overrideWithValue(onboarded),

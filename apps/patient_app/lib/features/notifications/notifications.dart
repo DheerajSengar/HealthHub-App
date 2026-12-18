@@ -7,18 +7,20 @@ import 'package:patient_app/core/format.dart';
 import 'package:patient_app/core/storage/local_store.dart';
 import 'package:patient_app/features/content/content_models.dart';
 import 'package:patient_app/features/labs/labs_models.dart';
+import 'package:patient_app/features/prescriptions/prescription_models.dart';
 import 'package:patient_app/features/scheduling/scheduling_models.dart';
 import 'package:patient_app/providers.dart';
 
 // The bell: one list of what needs attention, put together on the phone from things it already loads: notices the admin
-// published, the person's visits and lab orders. Which ones were read is kept on this phone only.
+// published, the person's visits, lab orders and prescriptions. Which ones were read is kept on this phone only.
 
-enum NoteKind { important, appointment, lab, offer, maintenance, info }
+enum NoteKind { important, appointment, lab, prescription, offer, maintenance, info }
 
 IconData noteIcon(NoteKind k) => switch (k) {
   NoteKind.important => Icons.priority_high_rounded,
   NoteKind.appointment => Icons.event_available_rounded,
   NoteKind.lab => Icons.science_rounded,
+  NoteKind.prescription => Icons.medication_rounded,
   NoteKind.offer => Icons.local_offer_outlined,
   NoteKind.maintenance => Icons.build_circle_outlined,
   NoteKind.info => Icons.info_outline_rounded,
@@ -59,13 +61,15 @@ class AppNote {
 
 const _upcomingWindow = Duration(days: 7);
 const _reportFreshFor = Duration(days: 14);
+const _prescriptionFreshFor = Duration(days: 14);
 
-/// Pure: what the bell shows for these notices, visits and lab orders at [now]. Newest first, except that things
+/// Pure: what the bell shows for these notices, visits, lab orders and prescriptions at [now]. Newest first, except that things
 /// coming up are listed soonest first, and anything needing action comes before the rest.
 List<AppNote> buildNotes({
   required List<Notice> notices,
   required List<Appointment> visits,
   required List<LabOrder> labOrders,
+  List<Prescription> prescriptions = const [],
   required DateTime now,
 }) {
   final out = <AppNote>[];
@@ -153,6 +157,29 @@ List<AppNote> buildNotes({
       );
     }
   }
+  for (final p in prescriptions) {
+    if (now.difference(p.updatedAt) > _prescriptionFreshFor) continue;
+    final visit = visits.where((a) => a.id == p.appointmentId).firstOrNull;
+    final n = p.items.length;
+    out.add(
+      AppNote(
+        // The revision is part of the id, so a prescription the doctor changes shows up as new again.
+        id: 'p:${p.id}:${p.revision}',
+        kind: p.isWithdrawn ? NoteKind.important : NoteKind.prescription,
+        title: p.isWithdrawn
+            ? 'A prescription was withdrawn'
+            : p.wasChanged
+            ? 'Your prescription was updated'
+            : 'Your prescription is ready',
+        body: p.isWithdrawn
+            ? 'Do not follow it. Open it to see what to do.'
+            : '$n ${n == 1 ? 'medicine' : 'medicines'}${visit == null ? '' : ' from ${visit.doctorName}'}',
+        at: p.updatedAt,
+        route: '/prescriptions/${p.id}',
+        group: 0,
+      ),
+    );
+  }
   out.sort((a, b) {
     if (a.group != b.group) return a.group.compareTo(b.group);
     return a.isUpcoming ? a.at.compareTo(b.at) : b.at.compareTo(a.at);
@@ -177,17 +204,21 @@ final notesProvider = Provider.autoDispose<List<AppNote>>((ref) {
     authProvider.select((s) => s.user?.isPatient ?? false),
   );
   final notices = ref.watch(noticesProvider).value ?? const <Notice>[];
-  // Visits and lab orders belong to patients; asking for them as an admin or doctor only produces errors.
+  // Visits, lab orders and prescriptions belong to patients; asking for them as an admin or doctor only produces errors.
   final visits = isPatient
       ? (ref.watch(appointmentsProvider).value ?? const <Appointment>[])
       : const <Appointment>[];
   final labs = isPatient
       ? (ref.watch(labOrdersProvider).value ?? const <LabOrder>[])
       : const <LabOrder>[];
+  final prescriptions = isPatient
+      ? (ref.watch(prescriptionsProvider).value ?? const <Prescription>[])
+      : const <Prescription>[];
   return buildNotes(
     notices: notices,
     visits: visits,
     labOrders: labs,
+    prescriptions: prescriptions,
     now: ref.watch(clockProvider)(),
   );
 });

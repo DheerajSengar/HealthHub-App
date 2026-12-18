@@ -170,6 +170,21 @@ services:
     ports: ["127.0.0.1:3006:3006"]
     depends_on:
       mongo: { condition: service_healthy }
+
+  prescriptions:
+    build: { context: .., dockerfile: services/prescriptions/Dockerfile }
+    profiles: ["full"]
+    environment:
+      PORT: 3007
+      JWT_ISSUER: http://identity:3002
+      JWKS_URL: http://identity:3002/.well-known/jwks.json
+      MONGO_URL: mongodb://mongo:27017/?directConnection=true
+      MONGO_DB: careconnect_prescriptions
+      AMQP_URL: amqp://careconnect:dev_only_password@rabbitmq:5672
+    ports: ["127.0.0.1:3007:3007"]
+    depends_on:
+      mongo: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
 volumes:
   mongodata:
   miniodata:

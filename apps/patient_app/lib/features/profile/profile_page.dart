@@ -98,6 +98,12 @@ class ProfilePage extends ConsumerWidget {
                 onTap: () => context.push('/appointments'),
               ),
               InfoCard(
+                icon: Icons.medication_outlined,
+                title: 'My prescriptions',
+                subtitle: 'What your doctors prescribed, and add it to reminders',
+                onTap: () => context.push('/prescriptions'),
+              ),
+              InfoCard(
                 icon: Icons.monitor_heart_outlined,
                 title: 'My health',
                 subtitle: 'Sugar, blood pressure, weight, heart rate',

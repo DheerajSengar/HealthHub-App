@@ -1,5 +1,5 @@
 // Black-box API check against the RUNNING dev stack (start it first: `npm start`; run with `npm run api:check`).
-// Calls every public endpoint of Identity, Scheduling, Billing, Assistant and Diagnostics over HTTP, exactly as the app does, and asserts
+// Calls every public endpoint of Identity, Scheduling, Billing, Assistant, Diagnostics, Content and Prescriptions over HTTP, exactly as the app does, and asserts
 // the behaviour a real launch needs: happy paths, bad input (never a 500), who may do what, abuse limits, and the
 // booking -> payment -> visit lifecycle across the services and the event bus.
 //
@@ -16,7 +16,8 @@ const BILLING = process.env.BILLING_URL ?? 'http://127.0.0.1:3003';
 const ASSISTANT = process.env.ASSISTANT_URL ?? 'http://127.0.0.1:3004';
 const DIAGNOSTICS = process.env.DIAGNOSTICS_URL ?? 'http://127.0.0.1:3005';
 const CONTENT = process.env.CONTENT_URL ?? 'http://127.0.0.1:3006';
-for (const u of [IDENTITY, SCHEDULING, BILLING, ASSISTANT, DIAGNOSTICS, CONTENT]) {
+const PRESCRIPTIONS = process.env.PRESCRIPTIONS_URL ?? 'http://127.0.0.1:3007';
+for (const u of [IDENTITY, SCHEDULING, BILLING, ASSISTANT, DIAGNOSTICS, CONTENT, PRESCRIPTIONS]) {
   if (!['127.0.0.1', 'localhost', '::1'].includes(new URL(u).hostname)) throw new Error(`Refusing to run against a non-local host: ${u}`);
 }
 
@@ -166,15 +167,17 @@ let patientA!: Acct;
 let patientB!: Acct;
 let doctor1!: Acct & { specialty: string };
 let doctor2!: Acct & { specialty: string };
+/** The visit the lifecycle section ran start to finish (patientA with doctor1); the prescriptions section writes for it. */
+let finishedVisitId = '';
 
 async function health() {
   section('Health, headers and malformed requests');
-  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT], ['diagnostics', DIAGNOSTICS], ['content', CONTENT]] as const) {
+  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT], ['diagnostics', DIAGNOSTICS], ['content', CONTENT], ['prescriptions', PRESCRIPTIONS]] as const) {
     const r = await api('GET', `${url}/healthz`);
     check(`${name} /healthz is 200`, r.status === 200 && r.json?.ok === true);
     check(`${name} does not advertise its framework (no x-powered-by)`, !r.headers.get('x-powered-by'));
   }
-  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT], ['diagnostics', DIAGNOSTICS], ['content', CONTENT]] as const) {
+  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT], ['diagnostics', DIAGNOSTICS], ['content', CONTENT], ['prescriptions', PRESCRIPTIONS]] as const) {
     const r = await api('GET', `${url}/readyz`);
     check(`${name} /readyz checks its database and answers 200`, r.status === 200 && r.json?.ok === true, `(${r.status})`);
   }
@@ -495,6 +498,7 @@ async function visitLifecycle() {
   check('a visit in progress cannot be cancelled by the patient (409)', (await api('POST', `${SCHEDULING}/v1/appointments/${b.json.id}/cancel`, { token: patientA.token })).status === 409);
   const co = await api('POST', `${SCHEDULING}/v1/appointments/${b.json.id}/complete`, { token: doctor1.token });
   check('the doctor completes it', co.status === 201 && co.json.status === 'COMPLETED', `(${co.status})`);
+  finishedVisitId = b.json.id;
   check('a completed visit cannot be completed again (409)', (await api('POST', `${SCHEDULING}/v1/appointments/${b.json.id}/complete`, { token: doctor1.token })).status === 409);
   check('the money stays paid after a completed visit', (await paymentOf(patientA.token, b.json.id))?.status === 'SUCCEEDED');
 
@@ -884,7 +888,54 @@ async function content() {
   }
   check('the check cleaned up after itself', !((await api('GET', `${C}/admin/banners`, { token: admin.token })).json?.banners ?? []).some((b: any) => b.id === slideId));
 }
-async function main() {
+async function prescriptions() {
+  section('Prescriptions: a doctor writes after the visit, the patient reads and follows it');
+  const P = `${PRESCRIPTIONS}/v1`;
+  check('the visit section ran, so there is a finished visit to write for', finishedVisitId !== '');
+  const medicine = { name: 'Paracetamol', dose: '500 mg', timesOfDay: ['morning', 'night'], days: 5, instructions: 'After food' };
+  const body = { id: randomUUID(), appointmentId: finishedVisitId, diagnosis: 'Viral fever', items: [medicine], advice: 'Rest and drink plenty of water.', followUpDays: 5 };
+
+  check('prescriptions need a sign-in', (await api('GET', `${P}/prescriptions`)).status === 401);
+  check('a doctor cannot use the patient list (403)', (await api('GET', `${P}/prescriptions`, { token: doctor1.token })).status === 403);
+  check('a patient cannot write a prescription (403)', (await api('POST', `${P}/doctor/prescriptions`, { token: patientA.token, body })).status === 403);
+  check('an admin cannot write a prescription (403)', (await api('POST', `${P}/doctor/prescriptions`, { token: admin.token, body })).status === 403);
+  const bad = await api('POST', `${P}/doctor/prescriptions`, { token: doctor1.token, body: { ...body, items: [] } });
+  check('a prescription with no medicines is refused (400), and nothing typed is echoed', bad.status === 400 && noLeak(bad) && !bad.text.includes('Viral'), `(${bad.status})`);
+  check('a medicine with an unknown time of day is refused (400)', (await api('POST', `${P}/doctor/prescriptions`, { token: doctor1.token, body: { ...body, items: [{ ...medicine, timesOfDay: ['midnight'] }] } })).status === 400);
+  check('a visit that does not exist is a 404', (await api('POST', `${P}/doctor/prescriptions`, { token: doctor1.token, body: { ...body, id: randomUUID(), appointmentId: randomUUID() } })).status === 404);
+
+  // Scheduling announces "started" and "completed" on the bus; the service learns of the visit from there, so give it a moment.
+  const made = await until(async () => {
+    const r = await api('POST', `${P}/doctor/prescriptions`, { token: doctor1.token, body });
+    return r.status === 201 || r.status === 200 ? r : r.status === 404 || r.status === 409 ? undefined : r;
+  }, 20_000);
+  check("the doctor writes the prescription once the visit's events have arrived", made?.status === 201 && made.json?.status === 'ISSUED' && made.json?.revision === 1, `(${made?.status} ${made?.text?.slice(0, 100)})`);
+  const rxId = made?.json?.id;
+  check('repeating the same request is not a second prescription', (await api('POST', `${P}/doctor/prescriptions`, { token: doctor1.token, body })).status === 200);
+  const second = await api('POST', `${P}/doctor/prescriptions`, { token: doctor1.token, body: { ...body, id: randomUUID() } });
+  check('a visit gets one prescription: a second id is refused (409), the first is changed instead', second.status === 409 && second.json?.code === 'ALREADY_WRITTEN', `(${second.status} ${second.json?.code})`);
+  check("another doctor cannot write for this doctor's visit (404)", (await api('POST', `${P}/doctor/prescriptions`, { token: doctor2.token, body: { ...body, id: randomUUID() } })).status === 404);
+
+  const mine = await api('GET', `${P}/prescriptions`, { token: patientA.token });
+  const listed = (mine.json?.prescriptions ?? []).find((p: any) => p.id === rxId);
+  check('the patient sees it in their list', !!listed && listed.items?.[0]?.name === 'Paracetamol' && listed.appointmentId === finishedVisitId);
+  check('the patient view carries no doctor or patient id', !!listed && !/doctor|patientId/i.test(JSON.stringify(listed)));
+  check('the patient opens it', (await api('GET', `${P}/prescriptions/${rxId}`, { token: patientA.token })).status === 200);
+  const peek = await api('GET', `${P}/prescriptions/${rxId}`, { token: patientB.token });
+  const none = await api('GET', `${P}/prescriptions/${randomUUID()}`, { token: patientB.token });
+  check("another patient cannot read it, and cannot tell it exists (same 404 as an unknown id)", peek.status === 404 && JSON.stringify(peek.json) === JSON.stringify(none.json), `(${peek.status})`);
+  check('another patient has none in their list', ((await api('GET', `${P}/prescriptions`, { token: patientB.token })).json?.prescriptions ?? []).length === 0);
+  check("another doctor cannot open or change it (404)", (await api('GET', `${P}/doctor/prescriptions/${rxId}`, { token: doctor2.token })).status === 404 && (await api('PUT', `${P}/doctor/prescriptions/${rxId}`, { token: doctor2.token, body })).status === 404);
+
+  const edited = await api('PUT', `${P}/doctor/prescriptions/${rxId}`, { token: doctor1.token, body: { ...body, items: [{ ...medicine, name: 'Ibuprofen', dose: '200 mg' }] } });
+  check('the doctor changes it, and the revision counts up', edited.status === 200 && edited.json?.revision === 2 && edited.json?.items?.[0]?.name === 'Ibuprofen', `(${edited.status})`);
+  check('the patient sees the change', (await api('GET', `${P}/prescriptions/${rxId}`, { token: patientA.token })).json?.revision === 2);
+  const drop = await api('POST', `${P}/doctor/prescriptions/${rxId}/withdraw`, { token: doctor1.token });
+  check('the doctor withdraws it', drop.status === 201 && drop.json?.status === 'WITHDRAWN', `(${drop.status})`);
+  const gone = (await api('GET', `${P}/prescriptions/${rxId}`, { token: patientA.token })).json;
+  check('the patient is told it was withdrawn and sees no medicines to follow', gone?.status === 'WITHDRAWN' && gone?.items?.length === 0 && gone?.diagnosis === '');
+  check('the doctor still has their own record of it', ((await api('GET', `${P}/doctor/prescriptions`, { token: doctor1.token })).json?.prescriptions ?? []).some((p: any) => p.id === rxId && p.items.length === 1));
+}async function main() {
   console.log(`API check ${RUN}  (identity ${IDENTITY}, scheduling ${SCHEDULING}, billing ${BILLING})`);
   try {
     admin = await loginAs(ADMIN_EMAIL, DEV_PASSWORD);
@@ -904,6 +955,7 @@ async function main() {
   await guarded('directory', directory);
   await guarded('booking', booking);
   await guarded('visit lifecycle', visitLifecycle);
+  await guarded('prescriptions', prescriptions);
   await guarded('wallet', wallet);
   await guarded('assistant', assistant);
   await guarded('labs', labs);

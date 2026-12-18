@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:patient_app/core/format.dart';
 import 'package:patient_app/features/reminders/reminders.dart';
+import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/async_states.dart';
 import 'package:patient_app/shared/ui.dart';
 
@@ -12,6 +14,7 @@ class RemindersPage extends ConsumerWidget {
     final async = ref.watch(remindersProvider);
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
+    final now = ref.watch(clockProvider)().toLocal();
     return Scaffold(
       appBar: AppBar(title: const Text('Medicine reminders')),
       floatingActionButton: FloatingActionButton.extended(
@@ -44,11 +47,22 @@ class RemindersPage extends ConsumerWidget {
                         if (r.dose.isNotEmpty) Text(r.dose, style: t.bodyMedium),
                         const SizedBox(height: 6),
                         Wrap(spacing: 6, runSpacing: 4, children: [for (final time in r.times) Pill(formatClock(time))]),
+                        if (r.endsOn != null || r.rx != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            [
+                              if (r.rx != null) 'From your prescription',
+                              if (r.endsOn != null) r.isFinished(now) ? 'Course finished' : 'Until ${formatDayLong(DateTime.parse(r.endsOn!))}',
+                            ].join(' · '),
+                            style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                          ),
+                        ],
                       ]),
                     ),
                     Switch(
-                      value: r.enabled,
-                      onChanged: (on) async {
+                      // A finished course no longer rings, whatever the switch was.
+                      value: r.enabled && !r.isFinished(now),
+                      onChanged: r.isFinished(now) ? null : (on) async {
                         final ok = await ref.read(remindersProvider.notifier).setEnabled(r.id, on);
                         if (!ok && context.mounted) _blockedMessage(context);
                       },

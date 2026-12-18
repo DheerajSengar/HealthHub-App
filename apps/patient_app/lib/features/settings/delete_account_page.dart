@@ -108,7 +108,8 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
             const Text(
               'Your account is deleted straight away. We remove your profile, family members, saved addresses, wallet and '
               'chat history, and you are signed out everywhere. The health readings you saved on this phone are removed too. '
-              'Records of past visits and payments may be kept for accounting, without your name or contact details.',
+              'Records of past visits and payments may be kept for accounting, without your name or contact details. '
+              'Prescriptions stay with the clinic as the doctor\'s medical record, but are no longer linked to you.',
             ),
             const SizedBox(height: 16),
             if (wallet.hasError && w == null)

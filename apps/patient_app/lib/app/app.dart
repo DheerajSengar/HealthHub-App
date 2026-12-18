@@ -15,6 +15,8 @@ class App extends ConsumerWidget {
     ref.watch(remindersProvider);
     // The same for appointment alarms: a day and an hour before each confirmed visit.
     ref.watch(appointmentAlarmSyncProvider);
+    // A medicine the doctor withdrew stops ringing.
+    ref.watch(prescriptionSafetyProvider);
     return MaterialApp.router(
         title: 'CareConnect',
         debugShowCheckedModeBanner: false,
