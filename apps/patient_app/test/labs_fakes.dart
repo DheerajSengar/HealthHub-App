@@ -1,6 +1,7 @@
 import 'package:patient_app/features/labs/labs_models.dart';
 import 'package:patient_app/features/labs/labs_repository.dart';
 import 'package:patient_app/features/referral/referral.dart';
+import 'package:patient_app/features/reminders/reminders.dart';
 
 final labNow = DateTime.utc(2030, 1, 10, 10);
 
@@ -141,4 +142,22 @@ class FakeReferralRepository implements ReferralRepository {
     if (fail != null) throw fail!;
     return info;
   }
+}
+class FakeReminderScheduler implements ReminderScheduler {
+  bool allowed = true;
+  int permissionAsks = 0;
+  final syncs = <RemindersState>[];
+  int cancelled = 0;
+
+  @override
+  Future<bool> ensurePermission() async {
+    permissionAsks++;
+    return allowed;
+  }
+
+  @override
+  Future<void> sync(RemindersState state) async => syncs.add(state);
+
+  @override
+  Future<void> cancelAll() async => cancelled++;
 }

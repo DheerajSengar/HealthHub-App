@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/api/api_exception.dart';
 import 'package:patient_app/core/format.dart';
 import 'package:patient_app/features/wallet/wallet_models.dart';
+import 'package:patient_app/features/reminders/reminders.dart';
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/async_states.dart';
 
@@ -47,7 +48,11 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
       await ref.read(authProvider.notifier).deleteAccount(
             password: _password.text,
             giveUpWalletMinor: wallet.balanceMinor > 0 ? wallet.balanceMinor : null,
-            afterDelete: health.deleteAll, // readings live only on this phone: remove them with the account
+            afterDelete: () async {
+              // Readings and medicine reminders live only on this phone: remove them with the account.
+              await health.deleteAll();
+              await wipeReminders(ref.read(reminderStoreProvider), ref.read(reminderSchedulerProvider));
+            },
           );
       // The router now shows the sign-in screen.
     } on ApiException catch (e) {

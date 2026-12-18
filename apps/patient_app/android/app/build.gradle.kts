@@ -6,13 +6,17 @@ plugins {
 
 android {
     namespace = "com.careconnect.patient_app"
-    compileSdk = flutter.compileSdkVersion
+    // Newer androidx.core and flutter_local_notifications need API 37 to compile against.
+    // This does not change which Android versions the app runs on (minSdk/targetSdk).
+    compileSdk = 37
     // Pinned to an NDK that is fully installed locally (flutter.ndkVersion's NDK 28.2 download was incomplete).
     ndkVersion = "27.1.12297006"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Needed by the notification plugin (medicine reminders) on older Android versions.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -45,6 +49,10 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 flutter {

@@ -3,12 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:patient_app/app/router.dart';
 import 'package:patient_app/app/theme.dart';
 import 'package:patient_app/app/theme_mode.dart';
+import 'package:patient_app/features/reminders/reminders.dart';
 
 class App extends ConsumerWidget {
   const App({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => MaterialApp.router(
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Keeps medicine alarms in step with the saved list from the moment the app starts (and clears them on sign-out).
+    ref.watch(remindersProvider);
+    return MaterialApp.router(
         title: 'CareConnect',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(Brightness.light),
@@ -17,4 +21,5 @@ class App extends ConsumerWidget {
         themeMode: ref.watch(themeModeProvider),
         routerConfig: ref.watch(routerProvider),
       );
+  }
 }

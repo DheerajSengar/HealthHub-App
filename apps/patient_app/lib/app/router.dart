@@ -20,6 +20,7 @@ import 'package:patient_app/features/profile/edit_profile_page.dart';
 import 'package:patient_app/features/profile/family_page.dart';
 import 'package:patient_app/features/profile/profile_page.dart';
 import 'package:patient_app/features/referral/referral.dart';
+import 'package:patient_app/features/reminders/reminders_page.dart';
 import 'package:patient_app/features/settings/about_pages.dart';
 import 'package:patient_app/features/settings/change_password_page.dart';
 import 'package:patient_app/features/settings/delete_account_page.dart';
@@ -76,6 +77,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/profile/addresses', builder: (_, _) => const AddressesPage()),
       GoRoute(path: '/profile/addresses/new', builder: (_, _) => const AddressFormPage()),
       GoRoute(path: '/profile/addresses/:id', builder: (_, s) => AddressFormPage(addressId: s.pathParameters['id'])),
+      GoRoute(path: '/profile/reminders', builder: (_, _) => const RemindersPage()),
       GoRoute(path: '/profile/refer', builder: (_, _) => const ReferralPage()),
       GoRoute(path: '/profile/settings', builder: (_, _) => const SettingsPage()),
       GoRoute(path: '/profile/settings/password', builder: (_, _) => const ChangePasswordPage()),

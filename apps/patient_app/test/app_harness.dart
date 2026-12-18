@@ -8,6 +8,7 @@ import 'package:patient_app/core/storage/local_store.dart';
 import 'package:patient_app/features/billing/checkout.dart';
 import 'package:patient_app/features/health/health_repository.dart';
 import 'package:patient_app/features/onboarding/onboarding.dart';
+import 'package:patient_app/features/reminders/reminders.dart';
 import 'package:patient_app/providers.dart';
 
 import 'helpers.dart';
@@ -30,6 +31,7 @@ class Harness {
   final ThemeMode initialTheme;
   final bool onboarded;
   final referral = FakeReferralRepository();
+  final scheduler = FakeReminderScheduler();
   final store = MemoryLocalStore();
   final auth = FakeAuthRepository()..restored = patientUser;
   final scheduling = FakeSchedulingRepository();
@@ -58,6 +60,7 @@ class Harness {
         assistantRepositoryProvider.overrideWithValue(assistant),
         labsRepositoryProvider.overrideWithValue(labs),
         referralRepositoryProvider.overrideWithValue(referral),
+        reminderSchedulerProvider.overrideWithValue(scheduler),
         initialOnboardedProvider.overrideWithValue(onboarded),
         labPollIntervalProvider.overrideWithValue(const Duration(hours: 1)),
         dialProvider.overrideWithValue((n) async {
