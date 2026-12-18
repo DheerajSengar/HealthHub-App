@@ -41,6 +41,97 @@ class AddressFormPage extends ConsumerWidget {
   }
 }
 
+/// A form field that opens a searchable list. A plain dropdown of 36 states covers the whole screen on a phone.
+class _StateField extends FormField<String> {
+  _StateField({required String? value, required super.enabled, required ValueChanged<String> onChanged})
+      : super(
+          initialValue: value,
+          validator: (v) => v == null ? 'Choose a state' : null,
+          builder: (field) => InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: !field.widget.enabled
+                ? null
+                : () async {
+                    final picked = await showModalBottomSheet<String>(
+                      context: field.context,
+                      isScrollControlled: true,
+                      useSafeArea: true,
+                      showDragHandle: true,
+                      builder: (_) => _StatePickerSheet(selected: field.value),
+                    );
+                    if (picked != null) {
+                      field.didChange(picked);
+                      onChanged(picked);
+                    }
+                  },
+            child: InputDecorator(
+              isEmpty: field.value == null,
+              decoration: InputDecoration(
+                hintText: field.value == null ? 'Select state' : null,
+                errorText: field.errorText,
+                suffixIcon: const Icon(Icons.arrow_drop_down),
+              ),
+              child: field.value == null ? null : Text(field.value!),
+            ),
+          ),
+        );
+}
+
+class _StatePickerSheet extends StatefulWidget {
+  const _StatePickerSheet({this.selected});
+  final String? selected;
+
+  @override
+  State<_StatePickerSheet> createState() => _StatePickerSheetState();
+}
+
+class _StatePickerSheetState extends State<_StatePickerSheet> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final q = _query.trim().toLowerCase();
+    final matches = [for (final s in kIndianStates) if (s.toLowerCase().contains(q)) s];
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Text('Select state', style: t.textTheme.titleLarge),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: TextField(
+              key: const Key('state-search'),
+              onChanged: (v) => setState(() => _query = v),
+              decoration: const InputDecoration(hintText: 'Search state', prefixIcon: Icon(Icons.search)),
+            ),
+          ),
+          Flexible(
+            child: matches.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text('No state matches "${_query.trim()}".', style: t.textTheme.bodyMedium),
+                  )
+                : ListView(shrinkWrap: true, children: [
+                    for (final s in matches)
+                      ListTile(
+                        title: Text(s),
+                        selected: s == widget.selected,
+                        trailing: s == widget.selected ? const Icon(Icons.check) : null,
+                        onTap: () => Navigator.pop(context, s),
+                      ),
+                  ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
 class AddressForm extends ConsumerStatefulWidget {
   const AddressForm({super.key, this.existing, this.isFirst = false});
   final Address? existing;
@@ -138,6 +229,7 @@ class _AddressFormState extends ConsumerState<AddressForm> {
         children: [
           Form(
             key: _form,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const FieldLabel('Save as'),
               OptionTiles<AddressLabel>(
@@ -175,7 +267,7 @@ class _AddressFormState extends ConsumerState<AddressForm> {
               TextFormField(
                 controller: _landmark,
                 enabled: !_busy,
-                textCapitalization: TextCapitalization.words,
+                textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(hintText: 'e.g., Near the temple'),
                 validator: (v) => validateOptionalText(v, max: 80),
@@ -192,7 +284,7 @@ class _AddressFormState extends ConsumerState<AddressForm> {
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.postalCode],
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-                      decoration: const InputDecoration(hintText: '201301'),
+                      decoration: const InputDecoration(hintText: 'e.g., 201301'),
                       validator: validatePincode,
                     ),
                   ]),
@@ -207,7 +299,7 @@ class _AddressFormState extends ConsumerState<AddressForm> {
                       textCapitalization: TextCapitalization.words,
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.addressCity],
-                      decoration: const InputDecoration(hintText: 'Noida'),
+                      decoration: const InputDecoration(hintText: 'e.g., Noida'),
                       validator: (v) => validateRequired(v, 'your city', max: 60),
                     ),
                   ]),
@@ -215,14 +307,7 @@ class _AddressFormState extends ConsumerState<AddressForm> {
               ]),
               const SizedBox(height: 12),
               const FieldLabel('State'),
-              DropdownButtonFormField<String>(
-                initialValue: _state,
-                isExpanded: true,
-                hint: const Text('Select state'),
-                items: [for (final s in kIndianStates) DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis))],
-                onChanged: _busy ? null : (v) => setState(() => _state = v),
-                validator: (v) => v == null ? 'Choose a state' : null,
-              ),
+              _StateField(value: _state, enabled: !_busy, onChanged: (v) => setState(() => _state = v)),
               const SizedBox(height: 20),
               Text('Who will meet us here?', style: Theme.of(context).textTheme.titleSmall),
               const SizedBox(height: 8),

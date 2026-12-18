@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/app/theme_mode.dart';
@@ -7,6 +8,7 @@ import 'package:patient_app/core/format.dart';
 import 'package:patient_app/core/storage/local_store.dart';
 import 'package:patient_app/features/profile/profile_models.dart';
 import 'package:patient_app/features/scheduling/scheduling_models.dart';
+import 'package:patient_app/shared/ui.dart';
 
 import 'app_harness.dart';
 import 'helpers.dart';
@@ -14,6 +16,21 @@ import 'helpers.dart';
 ThemeMode themeOf(WidgetTester tester) => tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode!;
 
 Finder field(int i) => find.byType(TextFormField).at(i);
+
+/// Opens the state picker on the address form and chooses [state] from the list.
+Future<void> pickState(WidgetTester tester, String state) async {
+  await tester.tap(find.text('Select state'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(ListTile, state));
+  await tester.pumpAndSettle();
+}
+
+/// A phone-sized screen (1260 x 2800 px at 3x = 420 x 933 dp, like the test phone) instead of the default 800 x 600.
+void usePhoneScreen(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1260, 2800);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+}
 
 /// The Book button only (the offline hint text above it also contains the word "Book").
 final bookButton = find.descendant(of: find.byType(FilledButton), matching: find.textContaining('Book '));
@@ -172,6 +189,27 @@ void main() {
       expect(find.text('Edit profile'), findsOneWidget, reason: 'stays on the form so nothing typed is lost');
     });
 
+    testWidgets('on a phone-sized screen age and gender are stacked and "Female" is not cut short', (tester) async {
+      usePhoneScreen(tester);
+      await Harness().pump(tester);
+      await openTab(tester, 'Profile');
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+
+      expect(tester.getTopLeft(find.text('GENDER (OPTIONAL)')).dy, greaterThan(tester.getBottomLeft(field(2)).dy), reason: 'gender sits below age, not beside it');
+      for (final label in ['Male', 'Female', 'Other']) {
+        expect(tester.renderObject<RenderParagraph>(find.text(label)).didExceedMaxLines, isFalse, reason: '"$label" must be fully visible');
+      }
+
+      await tester.enterText(field(2), '200');
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter an age from 0 to 120'), findsOneWidget);
+      await tester.enterText(field(2), '34');
+      await tester.pump();
+      expect(find.text('Enter an age from 0 to 120'), findsNothing, reason: 'cleared as soon as the age is fixed');
+    });
+
     testWidgets('mobile, age and gender are optional: clearing them sends nulls', (tester) async {
       final h = Harness();
       await h.pump(tester);
@@ -226,6 +264,41 @@ void main() {
       expect(find.text('Add a family member'), findsNothing, reason: 'the sheet closes');
       expect(find.text('Meera Rao'), findsOneWidget);
       expect(find.text('Parent · 64 years · Female'), findsOneWidget);
+    });
+
+    testWidgets('on a phone-sized screen age and gender are stacked and "Female" is not cut short', (tester) async {
+      usePhoneScreen(tester);
+      await Harness().pump(tester);
+      await openProfileRow(tester, 'Family members');
+      await tester.tap(find.text('Add family member'));
+      await tester.pumpAndSettle();
+
+      expect(tester.getTopLeft(find.text('GENDER')).dy, greaterThan(tester.getBottomLeft(field(1)).dy), reason: 'gender sits below age, not beside it');
+      for (final label in ['Male', 'Female', 'Other']) {
+        // "Other" is also a relation chip, so look only inside the gender tiles.
+        final tile = find.descendant(of: find.byType(OptionTiles<Gender>), matching: find.text(label));
+        expect(tester.renderObject<RenderParagraph>(tile).didExceedMaxLines, isFalse, reason: '"$label" must be fully visible');
+      }
+
+      await tester.tap(find.text('Save member'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter an age from 0 to 120'), findsOneWidget, reason: 'the whole message fits on the field');
+    });
+
+    testWidgets('an error goes away as soon as that field is fixed, without pressing Save again', (tester) async {
+      await Harness().pump(tester);
+      await openProfileRow(tester, 'Family members');
+      await tester.tap(find.text('Add family member'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save member'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a name'), findsOneWidget);
+      expect(find.text('Enter an age from 0 to 120'), findsOneWidget);
+
+      await tester.enterText(field(0), 'Meera');
+      await tester.pump();
+      expect(find.text('Enter a name'), findsNothing, reason: 'the fixed field stops complaining');
+      expect(find.text('Enter an age from 0 to 120'), findsOneWidget, reason: 'the untouched field still does');
     });
 
     testWidgets('a failed save keeps the sheet open, shows why, and the retry reuses the same id (no duplicate)', (tester) async {
@@ -387,10 +460,7 @@ void main() {
       await tester.enterText(field(0), '12 Green Park');
       await tester.enterText(field(3), '201301');
       await tester.enterText(field(4), 'Noida');
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Uttar Pradesh').last);
-      await tester.pumpAndSettle();
+      await pickState(tester, 'Uttar Pradesh');
       await tester.tap(find.text('Save address'));
       await tester.pumpAndSettle();
 
@@ -458,6 +528,80 @@ void main() {
       expect(h.profile.savedAddresses, isEmpty);
     });
 
+    testWidgets('the state is chosen from a searchable list that shows what is selected', (tester) async {
+      final h = Harness(profile: FakeProfileRepository(addresses: [homeAddress]));
+      await h.pump(tester);
+      await openProfileRow(tester, 'Saved addresses');
+      await tester.tap(find.text('Add new address'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Select state'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Kerala'), findsOneWidget, reason: 'the whole list is there to begin with');
+
+      await tester.enterText(find.byKey(const Key('state-search')), 'uttar');
+      await tester.pump();
+      expect(find.widgetWithText(ListTile, 'Uttar Pradesh'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Uttarakhand'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Kerala'), findsNothing, reason: 'the list is narrowed as you type');
+
+      await tester.enterText(find.byKey(const Key('state-search')), 'zzz');
+      await tester.pump();
+      expect(find.textContaining('No state matches'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('state-search')), 'hary');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ListTile, 'Haryana'));
+      await tester.pumpAndSettle();
+      expect(find.text('Select state'), findsNothing, reason: 'the sheet closed and the field now shows the choice');
+      expect(find.text('Haryana'), findsOneWidget);
+
+      await tester.tap(find.text('Haryana'));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.widgetWithText(ListTile, 'Haryana'), matching: find.byIcon(Icons.check)), findsOneWidget, reason: 'the current choice is ticked');
+    });
+
+    testWidgets('closing the state list without choosing keeps the field as it was', (tester) async {
+      await Harness(profile: FakeProfileRepository(addresses: [homeAddress])).pump(tester);
+      await openProfileRow(tester, 'Saved addresses');
+      await tester.tap(find.text('Add new address'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Select state'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10)); // the dimmed area above the sheet
+      await tester.pumpAndSettle();
+      expect(find.text('Select state'), findsOneWidget, reason: 'still nothing chosen');
+      expect(find.widgetWithText(ListTile, 'Kerala'), findsNothing);
+    });
+
+    testWidgets('a fixed field loses its error straight away; the state error clears once a state is chosen', (tester) async {
+      await Harness(profile: FakeProfileRepository(addresses: [homeAddress])).pump(tester);
+      await openProfileRow(tester, 'Saved addresses');
+      await tester.tap(find.text('Add new address'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save address'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a 6-digit PIN code'), findsOneWidget);
+      expect(find.text('Choose a state'), findsOneWidget);
+
+      await tester.enterText(field(3), '201301');
+      await tester.pump();
+      expect(find.text('Enter a 6-digit PIN code'), findsNothing);
+      expect(find.text('Choose a state'), findsOneWidget);
+
+      await pickState(tester, 'Goa');
+      expect(find.text('Choose a state'), findsNothing);
+    });
+
+    testWidgets('editing an address shows its saved state in the field', (tester) async {
+      await Harness(profile: FakeProfileRepository(addresses: [homeAddress])).pump(tester);
+      await openProfileRow(tester, 'Saved addresses');
+      await tester.tap(find.text('Edit').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Uttar Pradesh'), findsOneWidget);
+      expect(find.text('Select state'), findsNothing);
+    });
+
     testWidgets('a later address can be made the default from the form', (tester) async {
       final h = Harness(profile: FakeProfileRepository(addresses: [homeAddress]));
       await h.pump(tester);
@@ -470,10 +614,7 @@ void main() {
       await tester.enterText(field(3), '122002');
       await tester.enterText(field(4), 'Gurugram');
       await tester.enterText(field(6), '9876543210');
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Haryana').last);
-      await tester.pumpAndSettle();
+      await pickState(tester, 'Haryana');
       await tester.tap(find.byType(SwitchListTile));
       await tester.pump();
       await tester.tap(find.text('Save address'));
@@ -515,10 +656,7 @@ void main() {
       await tester.enterText(field(3), '201301');
       await tester.enterText(field(4), 'Noida');
       await tester.enterText(field(6), '9876543210');
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Uttar Pradesh').last);
-      await tester.pumpAndSettle();
+      await pickState(tester, 'Uttar Pradesh');
 
       h.profile.failNext.add(apiError('VALIDATION', 400, 'You can save up to 10 addresses'));
       await tester.tap(find.text('Save address'));

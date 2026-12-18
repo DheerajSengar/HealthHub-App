@@ -94,6 +94,7 @@ class _EditFormState extends ConsumerState<_EditForm> {
           const SizedBox(height: 20),
           Form(
             key: _form,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const FieldLabel('Name'),
               TextFormField(
@@ -124,37 +125,26 @@ class _EditFormState extends ConsumerState<_EditForm> {
                 validator: validateOptionalMobile,
               ),
               const SizedBox(height: 14),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(
-                  flex: 2,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const FieldLabel('Age'),
-                    TextFormField(
-                      controller: _age,
-                      enabled: !_busy,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
-                      decoration: const InputDecoration(hintText: 'e.g., 34'),
-                      validator: (v) => (v ?? '').trim().isEmpty ? null : validateAge(v),
-                    ),
-                  ]),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 5,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const FieldLabel('Gender'),
-                    OptionTiles<Gender>(
-                      options: Gender.values,
-                      value: _gender,
-                      enabled: !_busy,
-                      labelOf: (g) => g.label,
-                      iconOf: genderIcon,
-                      onChanged: (g) => setState(() => _gender = g),
-                    ),
-                  ]),
-                ),
-              ]),
+              // Stacked rather than side by side: the gender tiles were too narrow for "Female" on a phone.
+              const FieldLabel('Age (optional)'),
+              TextFormField(
+                controller: _age,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+                decoration: const InputDecoration(hintText: 'e.g., 34'),
+                validator: (v) => (v ?? '').trim().isEmpty ? null : validateAge(v),
+              ),
+              const SizedBox(height: 14),
+              const FieldLabel('Gender (optional)'),
+              OptionTiles<Gender>(
+                options: Gender.values,
+                value: _gender,
+                enabled: !_busy,
+                labelOf: (g) => g.label,
+                iconOf: genderIcon,
+                onChanged: (g) => setState(() => _gender = g),
+              ),
             ]),
           ),
           if (_error != null) ...[

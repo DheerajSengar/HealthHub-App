@@ -122,6 +122,7 @@ class ProfilePage extends ConsumerWidget {
                 Text('Debug build', style: t.textTheme.labelLarge),
                 Text('Identity: ${AppConfig.identityUrl}', style: t.textTheme.bodySmall),
                 Text('Scheduling: ${AppConfig.schedulingUrl}', style: t.textTheme.bodySmall),
+                Text('Billing: ${AppConfig.billingUrl}', style: t.textTheme.bodySmall),
               ],
             ]),
           ),

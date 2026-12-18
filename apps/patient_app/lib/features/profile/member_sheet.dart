@@ -97,6 +97,8 @@ class _MemberSheetState extends ConsumerState<MemberSheet> {
         children: [
           Form(
             key: _form,
+            // After a failed Save, fields re-check as they are edited, so a fixed field stops showing its old error.
+            autovalidateMode: AutovalidateMode.onUserInteraction,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const FieldLabel('Name'),
               TextFormField(
@@ -109,42 +111,32 @@ class _MemberSheetState extends ConsumerState<MemberSheet> {
                 validator: (v) => validateName(v),
               ),
               const SizedBox(height: 14),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(
-                  flex: 2,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const FieldLabel('Age'),
-                    TextFormField(
-                      controller: _age,
-                      enabled: !_busy,
-                      keyboardType: TextInputType.number,
-                      textInputAction: TextInputAction.done,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
-                      decoration: const InputDecoration(hintText: 'e.g., 54'),
-                      validator: validateAge,
-                    ),
-                  ]),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 5,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const FieldLabel('Gender'),
-                    OptionTiles<Gender>(
-                      options: Gender.values,
-                      value: _gender,
-                      enabled: !_busy,
-                      labelOf: (g) => g.label,
-                      iconOf: genderIcon,
-                      errorText: _genderMissing && _gender == null ? 'Choose one' : null,
-                      onChanged: (g) => setState(() {
-                        _gender = g;
-                        _genderMissing = false;
-                      }),
-                    ),
-                  ]),
-                ),
-              ]),
+              // Age and gender are stacked, not side by side: on a phone the tiles were too narrow for "Female",
+              // and the age error message was cut off.
+              const FieldLabel('Age'),
+              TextFormField(
+                controller: _age,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+                decoration: const InputDecoration(hintText: 'e.g., 54'),
+                validator: validateAge,
+              ),
+              const SizedBox(height: 14),
+              const FieldLabel('Gender'),
+              OptionTiles<Gender>(
+                options: Gender.values,
+                value: _gender,
+                enabled: !_busy,
+                labelOf: (g) => g.label,
+                iconOf: genderIcon,
+                errorText: _genderMissing && _gender == null ? 'Choose one' : null,
+                onChanged: (g) => setState(() {
+                  _gender = g;
+                  _genderMissing = false;
+                }),
+              ),
               const SizedBox(height: 14),
               const FieldLabel('Relation to you'),
               Wrap(spacing: 8, runSpacing: 8, children: [

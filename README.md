@@ -121,7 +121,7 @@ cd libs/eventbus && npm install && npm run build           # once, and after edi
 cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + seed data, bound to 127.0.0.1
 npm run e2e                                                # (second terminal) book, pay, decline, cancel, expire against the live stack
 cd ../apps/patient_app
-flutter test                                               # 164 tests
+flutter test                                               # 171 tests
 adb reverse tcp:3001 tcp:3001                              # so the phone's localhost reaches this laptop
 adb reverse tcp:3002 tcp:3002
 adb reverse tcp:3003 tcp:3003
@@ -144,6 +144,6 @@ Five tabs: **Home** (greeting, search, next visit, health at a glance, doctors),
 - Not built yet from the reference app: wallet, lab-test ordering with home sample collection and live tracking, refer and earn, heart rate by camera, medicine reminders, step counting, notifications, phone-number OTP and Google sign-in (need an SMS provider and Google configuration), community, supplements. They are planned as their own services or slices, and anything that needs a real lab, courier or payment partner will be a clearly labelled simulation.
 
 ## Status
-- Verified by automated tests: Scheduling 15 unit + 27 integration (incl. the 8-way booking race, the payment events and booking for a family member); Billing 4 unit + 26 integration (incl. concurrent pay, refunds, late payments); event bus 10; Identity 16 unit + 23 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Flutter 164 (API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member).
+- Verified by automated tests: Scheduling 15 unit + 27 integration (incl. the 8-way booking race, the payment events and booking for a family member); Billing 4 unit + 26 integration (incl. concurrent pay, refunds, late payments); event bus 10; Identity 16 unit + 23 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Flutter 171 (API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member).
 - Verified live against the running stack (`npm run e2e`): book, payment created from the event, decline, retry, confirm via event, cancel and refund, three declines and expiry, slot freed; plus killing and restarting Billing mid-flow.
 - Not yet run: the RabbitMQ transport (needs a broker; Docker is not installed here), the Docker images of Scheduling and Billing (their Dockerfiles do not yet copy `libs/eventbus`), a real payment gateway and webhook, Notification/Video/Records/Prescription services, doctor app, CI.
