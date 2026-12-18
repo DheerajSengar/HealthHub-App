@@ -1,11 +1,11 @@
-// DEV ONLY: starts Identity + Scheduling + Billing against YOUR local MongoDB, then seeds demo data.
+// DEV ONLY: starts Identity + Scheduling + Billing + Assistant against YOUR local MongoDB, then seeds demo data.
 // No Docker, no replica set needed (the services use no transactions). Everything binds to 127.0.0.1.
 //
 // Microservice layout: every service has its OWN settings file (services/<name>/.env, created from .env.example
 // the first time) and its OWN database; the event bus has a database of its own too. Other databases on the server
 // are never touched. Browse them in Compass: careconnect_identity, careconnect_scheduling, careconnect_billing,
-// careconnect_bus. `npm run db:report` checks that each one only holds its own service's data.
-// From a phone use `adb reverse tcp:3001 tcp:3001` (and 3002, 3003).
+// careconnect_assistant, careconnect_bus. `npm run db:report` checks that each one only holds its own service's data.
+// From a phone use `adb reverse tcp:3001 tcp:3001` (and 3002, 3003, 3004).
 import { ChildProcess, spawn } from 'node:child_process';
 import { ADMIN_EMAIL, DEV_PASSWORD, seed } from './seed';
 import { SERVICE_NAMES, ServiceName, assertLocal, ensureEnvFile, readServiceEnv, resolveTargets, serviceDir } from './layout';
@@ -59,11 +59,13 @@ async function main() {
   start('identity', { ADMIN_EMAIL, ADMIN_PASSWORD: DEV_PASSWORD, TRUST_PROXY: '1' });
   start('scheduling');
   start('billing');
+  start('assistant');
 
   // /readyz asks each service's database, so "healthy" here means "can really serve".
   await waitFor('http://127.0.0.1:3002/readyz', 'identity');
   await waitFor('http://127.0.0.1:3001/readyz', 'scheduling');
   await waitFor('http://127.0.0.1:3003/readyz', 'billing');
+  await waitFor('http://127.0.0.1:3004/readyz', 'assistant');
   await seed();
 
   const db = (owner: string) => targets.find((t) => t.owner === owner)?.db ?? '?';
@@ -71,18 +73,20 @@ async function main() {
 ==================== CareConnect dev stack is up ====================
  Identity    http://127.0.0.1:3002      Scheduling  http://127.0.0.1:3001
  Billing     http://127.0.0.1:3003      (sandbox gateway: no real money)
+ Assistant   http://127.0.0.1:3004      (health guide; AI answers only with ASSISTANT_AI=anthropic)
 
  MongoDB (one database per service, each with its own services/<name>/.env)
    ${db('identity').padEnd(24)} Identity    users, refresh_tokens, profile_members, profile_addresses
    ${db('scheduling').padEnd(24)} Scheduling  appointments, doctor_settings, processed_events
    ${db('billing').padEnd(24)} Billing     payments, wallets
+   ${db('assistant').padEnd(24)} Assistant   conversations, messages, assistant_settings
    ${db('bus').padEnd(24)} event bus   bus_subscriptions, bus_deliveries (stands in for RabbitMQ)
 
  DEV logins (password for all: ${DEV_PASSWORD})
    patient@careconnect.test   dr.rao@careconnect.test
    dr.shah@careconnect.test   dr.iyer@careconnect.test   ${ADMIN_EMAIL}
 
- Phone over USB:  adb reverse tcp:3001 tcp:3001 && adb reverse tcp:3002 tcp:3002 && adb reverse tcp:3003 tcp:3003
+ Phone over USB:  adb reverse tcp:3001 tcp:3001 && adb reverse tcp:3002 tcp:3002 && adb reverse tcp:3003 tcp:3003 && adb reverse tcp:3004 tcp:3004
  Stop with Ctrl+C
 =====================================================================`);
 

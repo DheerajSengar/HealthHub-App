@@ -115,6 +115,22 @@ services:
       mongo: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
 
+  assistant:
+    build: { context: .., dockerfile: services/assistant/Dockerfile }
+    profiles: ["full"]
+    environment:
+      PORT: 3004
+      JWT_ISSUER: http://identity:3002
+      JWKS_URL: http://identity:3002/.well-known/jwks.json
+      MONGO_URL: mongodb://mongo:27017/?directConnection=true
+      MONGO_DB: careconnect_assistant
+      # AI answers are off. To turn them on set both in infra/.env (never commit a key): see services/assistant/.env.example
+      ASSISTANT_AI: ${ASSISTANT_AI:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports: ["127.0.0.1:3004:3004"]
+    depends_on:
+      mongo: { condition: service_healthy }
+
 volumes:
   mongodata:
   miniodata:

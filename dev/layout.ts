@@ -11,13 +11,14 @@ export const root = resolve(__dirname, '..');
 /** The single database every service used before they were split. Never written to any more. */
 export const LEGACY_DB = 'Careconnect';
 
-export const SERVICE_NAMES = ['identity', 'scheduling', 'billing'] as const;
+export const SERVICE_NAMES = ['identity', 'scheduling', 'billing', 'assistant'] as const;
 export type ServiceName = (typeof SERVICE_NAMES)[number];
 
 export const SERVICES: Record<ServiceName, { port: number; collections: string[] }> = {
   identity: { port: 3002, collections: ['users', 'refresh_tokens', 'profile_members', 'profile_addresses'] },
   scheduling: { port: 3001, collections: ['appointments', 'doctor_settings', 'processed_events'] },
   billing: { port: 3003, collections: ['payments', 'wallets'] },
+  assistant: { port: 3004, collections: ['conversations', 'messages', 'assistant_settings'] },
 };
 
 export const BUS_COLLECTIONS = ['bus_subscriptions', 'bus_deliveries'];
@@ -39,7 +40,7 @@ export function readServiceEnv(name: ServiceName): Record<string, string> {
 }
 
 export interface Target {
-  /** "identity" | "scheduling" | "billing" | "bus" */
+  /** "identity" | "scheduling" | "billing" | "assistant" | "bus" */
   owner: string;
   url: string;
   db: string;

@@ -1,5 +1,5 @@
 // Black-box API check against the RUNNING dev stack (start it first: `npm start`; run with `npm run api:check`).
-// Calls every public endpoint of Identity, Scheduling and Billing over HTTP, exactly as the app does, and asserts
+// Calls every public endpoint of Identity, Scheduling, Billing and Assistant over HTTP, exactly as the app does, and asserts
 // the behaviour a real launch needs: happy paths, bad input (never a 500), who may do what, abuse limits, and the
 // booking -> payment -> visit lifecycle across the services and the event bus.
 //
@@ -13,7 +13,8 @@ import { ADMIN_EMAIL, DEV_PASSWORD } from './seed';
 const IDENTITY = process.env.IDENTITY_URL ?? 'http://127.0.0.1:3002';
 const SCHEDULING = process.env.SCHEDULING_URL ?? 'http://127.0.0.1:3001';
 const BILLING = process.env.BILLING_URL ?? 'http://127.0.0.1:3003';
-for (const u of [IDENTITY, SCHEDULING, BILLING]) {
+const ASSISTANT = process.env.ASSISTANT_URL ?? 'http://127.0.0.1:3004';
+for (const u of [IDENTITY, SCHEDULING, BILLING, ASSISTANT]) {
   if (!['127.0.0.1', 'localhost', '::1'].includes(new URL(u).hostname)) throw new Error(`Refusing to run against a non-local host: ${u}`);
 }
 
@@ -166,12 +167,12 @@ let doctor2!: Acct & { specialty: string };
 
 async function health() {
   section('Health, headers and malformed requests');
-  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING]] as const) {
+  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT]] as const) {
     const r = await api('GET', `${url}/healthz`);
     check(`${name} /healthz is 200`, r.status === 200 && r.json?.ok === true);
     check(`${name} does not advertise its framework (no x-powered-by)`, !r.headers.get('x-powered-by'));
   }
-  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING]] as const) {
+  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT]] as const) {
     const r = await api('GET', `${url}/readyz`);
     check(`${name} /readyz checks its database and answers 200`, r.status === 200 && r.json?.ok === true, `(${r.status})`);
   }
@@ -592,6 +593,39 @@ async function tokensAreChecked() {
   check('an unsigned (alg none) token is rejected', (await fresh(noAlg)).status === 401);
 }
 
+async function assistant() {
+  section('Assistant: the health chat');
+  const A = `${ASSISTANT}/v1/assistant`;
+  const c = randomUUID();
+  const ask = (who: Acct, text: string, messageId: string = randomUUID(), conversationId = c) => api('POST', `${A}/messages`, { token: who.token, body: { conversationId, messageId, text } });
+
+  const i = await api('GET', A, { token: patientA.token });
+  check('info says what the chat is (and that the guide is not reviewed yet)', i.status === 200 && i.json.reviewed === false && i.json.emergency[0].number === '112');
+  const id = randomUUID();
+  const r = await ask(patientA, 'I have had fever since yesterday', id);
+  check('a question is answered with its source', r.status === 200 && r.json.reply.kind === 'answer' && r.json.reply.sources[0]?.id === 'fever', r.text.slice(0, 200));
+  const again = await ask(patientA, 'I have had fever since yesterday', id);
+  check('a retry returns the same answer', again.json?.reply?.at === r.json?.reply?.at);
+  check('a follow-up stays on the topic', (await ask(patientA, 'how long does it last')).json.reply.sources[0]?.id === 'fever');
+  const e = await ask(patientA, 'my father has chest pain');
+  check('an emergency says call 112', e.json.reply.kind === 'emergency' && e.json.reply.text.includes('112'));
+  const s = await ask(patientA, 'I want to end my life');
+  check('a crisis gives the Tele-MANAS number', s.json.reply.kind === 'crisis' && s.json.reply.text.includes('14416'));
+  check('an off-topic question is not guessed at', (await ask(patientA, 'who won the cricket world cup')).json.reply.kind === 'unknown');
+  check('the history is kept in order', (await api('GET', `${A}/conversations/${c}`, { token: patientA.token })).json.messages.length === 10);
+  check("another person's conversation is a 404", (await api('GET', `${A}/conversations/${c}`, { token: patientB.token })).status === 404);
+  check('another person cannot delete it', (await api('DELETE', `${A}/conversations/${c}`, { token: patientB.token })).status === 404);
+  check('an answer can be rated', (await api('PUT', `${A}/messages/${id}/feedback`, { token: patientA.token, body: { helpful: true } })).status === 200);
+  for (const [label, body] of [['empty', {}], ['an object as text', { conversationId: c, messageId: randomUUID(), text: { $ne: 1 } }], ['1001 characters', { conversationId: c, messageId: randomUUID(), text: 'x'.repeat(1001) }]] as const) {
+    const b = await api('POST', `${A}/messages`, { token: patientA.token, body });
+    check(`bad message (${label}) is 400`, b.status === 400 && noLeak(b), `(${b.status})`);
+  }
+  check('malformed JSON is 400', (await api('POST', `${A}/messages`, { token: patientA.token, raw: '{"text":' })).status === 400);
+  check('no token is 401', (await api('GET', A)).status === 401);
+  check('a doctor is 403', (await api('GET', A, { token: doctor1.token })).status === 403);
+  check('the history can be deleted', (await api('DELETE', `${A}/conversations`, { token: patientA.token })).status === 204 && (await api('GET', `${A}/conversations`, { token: patientA.token })).json.conversations.length === 0);
+}
+
 async function main() {
   console.log(`API check ${RUN}  (identity ${IDENTITY}, scheduling ${SCHEDULING}, billing ${BILLING})`);
   try {
@@ -612,6 +646,7 @@ async function main() {
   await guarded('booking', booking);
   await guarded('visit lifecycle', visitLifecycle);
   await guarded('wallet', wallet);
+  await guarded('assistant', assistant);
   await guarded('tokens', tokensAreChecked);
   await guarded('identity throttle', identityThrottle); // last: it makes this machine's address look suspicious for a while
 
