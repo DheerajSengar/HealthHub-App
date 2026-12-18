@@ -1,7 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:patient_app/features/labs/labs_models.dart';
 import 'package:patient_app/features/labs/labs_repository.dart';
 import 'package:patient_app/features/referral/referral.dart';
 import 'package:patient_app/features/reminders/reminders.dart';
+import 'package:patient_app/features/scan/photo_picker.dart';
+import 'package:patient_app/features/scan/scan_models.dart';
+import 'package:patient_app/features/scan/scan_repository.dart';
 
 final labNow = DateTime.utc(2030, 1, 10, 10);
 
@@ -160,4 +167,77 @@ class FakeReminderScheduler implements ReminderScheduler {
 
   @override
   Future<void> cancelAll() async => cancelled++;
+}
+/// A real 2x2 PNG, so Image.memory can decode it in tests.
+final tinyPng = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAATSURBVBhXY/i/lOE/Axw0MPwHACvCBCPFbP2SAAAAAElFTkSuQmCC');
+
+class FakePhotoPicker implements PhotoPicker {
+  PickedPhoto? next = PickedPhoto(bytes: tinyPng, mediaType: 'image/png');
+  PickedPhoto? lost;
+  Object? failWith;
+  final picked = <PhotoSource>[];
+
+  @override
+  Future<PickedPhoto?> pick(PhotoSource source) async {
+    picked.add(source);
+    if (failWith != null) throw failWith!;
+    return next;
+  }
+
+  @override
+  Future<PickedPhoto?> recoverLost() async => lost;
+}
+
+const foodScan = ScanResult(
+  kind: ScanResultKind.food,
+  confidence: 'medium',
+  title: 'Dal and rice',
+  summary: 'A simple home meal.',
+  food: FoodScan(
+    items: [FoodItem(name: 'Dal', portion: '1 katori', kcal: 150), FoodItem(name: 'Rice', portion: '1 katori', kcal: 200)],
+    kcalLow: 320,
+    kcalHigh: 420,
+    proteinG: 12,
+    carbsG: 65,
+    fatG: 8,
+    tips: ['Add a bowl of salad for fibre.'],
+  ),
+  notes: ['Calories are a rough estimate from a photo.'],
+  disclaimer: 'AI estimate from a photo. It can be wrong and is not medical advice. In an emergency call 112.',
+);
+
+const medicineScan = ScanResult(
+  kind: ScanResultKind.medicine,
+  confidence: 'high',
+  title: 'Crocin',
+  summary: 'A common fever and pain medicine.',
+  medicine: MedicineScan(
+    name: 'Crocin',
+    genericName: 'Paracetamol',
+    form: 'tablet',
+    printedOnPack: 'Paracetamol 500 mg',
+    usedFor: 'Fever and mild pain.',
+    howItWorks: 'Lowers fever and eases pain.',
+    sideEffects: ['Nausea'],
+    cautions: ['Too much can harm the liver.'],
+    whenToSeeDoctor: 'If fever lasts more than three days.',
+  ),
+  notes: ['Check the name, strength and expiry on the pack yourself.'],
+  disclaimer: 'AI estimate from a photo. It can be wrong and is not medical advice. In an emergency call 112.',
+);
+
+class FakeScanRepository implements ScanRepository {
+  ScanResult result = foodScan;
+  final failNext = <Object?>[];
+  Completer<void>? gate;
+  final calls = <({ScanKind kind, int bytes, String mediaType, String note})>[];
+
+  @override
+  Future<ScanResult> analyse({required ScanKind kind, required Uint8List bytes, required String mediaType, String note = ''}) async {
+    calls.add((kind: kind, bytes: bytes.length, mediaType: mediaType, note: note));
+    if (gate != null) await gate!.future;
+    final o = failNext.isEmpty ? null : failNext.removeAt(0);
+    if (o != null) throw o;
+    return result;
+  }
 }

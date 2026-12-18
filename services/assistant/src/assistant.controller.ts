@@ -2,6 +2,7 @@ import { ArgumentsHost, Body, Catch, Controller, Delete, ExceptionFilter, Get, H
 import { bodyErrorOf, clientErrorOf, errorFields, safeMessage } from '@careconnect/platform';
 import { AuthGuard, AuthUser, Roles } from './auth';
 import * as chat from './chat';
+import { scan as scanPhoto } from './scan';
 import { log } from './log';
 
 /** Maps errors to HTTP. Unknown errors become opaque 500s, and what a person asked is never logged or echoed. */
@@ -39,8 +40,16 @@ export class AssistantController {
 
   @Put('consent')
   @Roles('patient')
-  consent(@Req() req: Me, @Body() body: { ai?: unknown }) {
-    return chat.setConsent(req.user.id, body?.ai);
+  consent(@Req() req: Me, @Body() body: { ai?: unknown; scan?: unknown }) {
+    return chat.setConsent(req.user.id, body);
+  }
+
+  /** One photo of food or a medicine. Nothing is stored. */
+  @Post('scan')
+  @Roles('patient')
+  @HttpCode(200)
+  scan(@Req() req: Me, @Body() body: unknown) {
+    return scanPhoto(req.user.id, body);
   }
 
   @Get('conversations')

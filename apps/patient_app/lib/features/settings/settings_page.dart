@@ -74,6 +74,16 @@ class SettingsPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _setScan(BuildContext context, WidgetRef ref, bool allowed) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(assistantRepositoryProvider).setScanConsent(allowed);
+      ref.invalidate(assistantInfoProvider);
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = Theme.of(context).colorScheme;
@@ -106,6 +116,17 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: const Text('Lets the health guide send your question to an AI service to write its answer. Off: you get the guide\'s own answers only.'),
                 value: info.aiConsent == true,
                 onChanged: (v) => _setAi(context, ref, v),
+              ),
+            ),
+          if (info != null && info.scanAvailable)
+            Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: SwitchListTile(
+                secondary: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Photo scan'),
+                subtitle: const Text('Lets you send a photo of food or a medicine to an AI service to be described. Photos are not saved. Off: the scan asks again before sending.'),
+                value: info.scanConsent == true,
+                onChanged: (v) => _setScan(context, ref, v),
               ),
             ),
           InfoCard(

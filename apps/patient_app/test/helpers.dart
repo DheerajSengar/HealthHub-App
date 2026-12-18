@@ -527,6 +527,8 @@ const workAddress = Address(
 class FakeAssistantRepository implements AssistantRepository {
   bool aiAvailable = false;
   bool? consent;
+  bool scanAvailable = false;
+  bool? scanConsent;
   final sent = <({String conversationId, String messageId, String text})>[];
   final failNext = <Object?>[];
   final ratings = <(String, bool)>[];
@@ -534,11 +536,17 @@ class FakeAssistantRepository implements AssistantRepository {
   static final _at = DateTime.utc(2030, 1, 10, 10);
 
   @override
-  Future<AssistantInfo> info() async => AssistantInfo(aiAvailable: aiAvailable, aiConsent: consent, reviewed: false, maxLength: 1000);
+  Future<AssistantInfo> info() async => AssistantInfo(aiAvailable: aiAvailable, aiConsent: consent, reviewed: false, maxLength: 1000, scanAvailable: scanAvailable, scanConsent: scanConsent);
 
   @override
   Future<AssistantInfo> setAiConsent(bool allowed) async {
     consent = allowed;
+    return info();
+  }
+
+  @override
+  Future<AssistantInfo> setScanConsent(bool allowed) async {
+    scanConsent = allowed;
     return info();
   }
 

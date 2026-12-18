@@ -9,7 +9,9 @@ import { AssistantController, AssistantErrorFilter } from './assistant.controlle
 import { client, config, connectDb } from './infra';
 import { KNOWLEDGE } from './knowledge/articles';
 import { aiWriter } from './llm';
+import { visionAnalyser } from './vision';
 import { log } from './log';
+import { scanBody } from './scan';
 
 @Module({ controllers: [AssistantController] })
 class AppModule {}
@@ -17,6 +19,7 @@ class AppModule {}
 async function bootstrap() {
   await connectDb();
   log.info(aiWriter() ? 'AI answers on (only for people who agreed)' : 'AI answers off: replies come straight from the health guide');
+  log.info(visionAnalyser() ? 'photo scan on (only for people who agreed)' : 'photo scan off');
   if (!KNOWLEDGE.reviewed) log.warn('the health guide has NOT been reviewed by a doctor: not ready for real patients');
 
   // Identity announces deleted accounts; this service forgets that person's chats and settings.
@@ -33,6 +36,7 @@ async function bootstrap() {
   const http = app.getHttpAdapter().getInstance();
   hardenExpress(http, { service: 'assistant', log });
   http.use(ipFloodGuard(Number(process.env.IP_RATE_LIMIT_PER_MIN ?? 1200), 60_000));
+  http.use('/v1/assistant/scan', scanBody()); // photos are bigger than the service's ordinary JSON limit
   app.useGlobalFilters(new AssistantErrorFilter());
   app.enableCors({ origin: corsOrigin(), methods: ['GET', 'POST', 'PUT', 'DELETE'], allowedHeaders: ['Content-Type', 'Authorization'] });
   mountHealth(http, () => client.db(config.mongoDb).command({ ping: 1 }));

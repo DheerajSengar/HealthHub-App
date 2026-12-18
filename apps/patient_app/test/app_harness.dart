@@ -32,6 +32,8 @@ class Harness {
   final bool onboarded;
   final referral = FakeReferralRepository();
   final scheduler = FakeReminderScheduler();
+  final photos = FakePhotoPicker();
+  final scan = FakeScanRepository();
   final store = MemoryLocalStore();
   final auth = FakeAuthRepository()..restored = patientUser;
   final scheduling = FakeSchedulingRepository();
@@ -61,6 +63,8 @@ class Harness {
         labsRepositoryProvider.overrideWithValue(labs),
         referralRepositoryProvider.overrideWithValue(referral),
         reminderSchedulerProvider.overrideWithValue(scheduler),
+        photoPickerProvider.overrideWithValue(photos),
+        scanRepositoryProvider.overrideWithValue(scan),
         initialOnboardedProvider.overrideWithValue(onboarded),
         labPollIntervalProvider.overrideWithValue(const Duration(hours: 1)),
         dialProvider.overrideWithValue((n) async {

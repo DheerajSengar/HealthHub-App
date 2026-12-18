@@ -5,6 +5,8 @@ import 'package:patient_app/core/format.dart';
 import 'package:patient_app/core/storage/local_store.dart';
 import 'package:patient_app/features/assistant/assistant_models.dart';
 import 'package:patient_app/features/assistant/assistant_repository.dart';
+import 'package:patient_app/features/scan/photo_picker.dart';
+import 'package:patient_app/features/scan/scan_repository.dart';
 import 'package:patient_app/features/auth/auth_controller.dart';
 import 'package:patient_app/features/auth/auth_models.dart';
 import 'package:patient_app/features/auth/auth_repository.dart';
@@ -90,6 +92,8 @@ final walletProvider = FutureProvider.autoDispose<Wallet>((ref) {
   return ref.watch(walletRepositoryProvider).wallet();
 });
 
+final scanRepositoryProvider = Provider<ScanRepository>((ref) => HttpScanRepository(ref.watch(apiProvider)));
+final photoPickerProvider = Provider<PhotoPicker>((ref) => ImagePickerPhotoPicker());
 final assistantRepositoryProvider = Provider<AssistantRepository>((ref) => HttpAssistantRepository(ref.watch(apiProvider)));
 
 final assistantInfoProvider = FutureProvider.autoDispose<AssistantInfo>((ref) {

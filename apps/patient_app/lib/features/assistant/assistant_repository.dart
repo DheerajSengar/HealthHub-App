@@ -6,6 +6,7 @@ import 'package:patient_app/features/assistant/assistant_models.dart';
 abstract class AssistantRepository {
   Future<AssistantInfo> info();
   Future<AssistantInfo> setAiConsent(bool allowed);
+  Future<AssistantInfo> setScanConsent(bool allowed);
   Future<List<Conversation>> conversations();
   Future<List<ChatMessage>> messages(String conversationId);
 
@@ -27,6 +28,10 @@ class HttpAssistantRepository implements AssistantRepository {
   @override
   Future<AssistantInfo> setAiConsent(bool allowed) => guard(() async =>
       AssistantInfo.fromJson((await _api.assistant.put<Map<String, dynamic>>('$_base/consent', data: {'ai': allowed})).data!));
+
+  @override
+  Future<AssistantInfo> setScanConsent(bool allowed) => guard(() async =>
+      AssistantInfo.fromJson((await _api.assistant.put<Map<String, dynamic>>('$_base/consent', data: {'scan': allowed})).data!));
 
   @override
   Future<List<Conversation>> conversations() => guard(() async {

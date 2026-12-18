@@ -631,7 +631,8 @@ async function labs() {
 
   const slots = (await api('GET', `${L}/slots`, { token: patientA.token })).json.slots as { startAt: string; left: number }[];
   check('collection windows are offered', slots.length > 10 && slots.every((s) => s.left >= 0));
-  const slot = slots.filter((s) => s.left > 0)[5].startAt;
+  // Each run keeps one place in its window for good (the order that goes on to a report), and this check needs two at once.
+  const slot = slots.filter((s) => s.left >= 2)[5].startAt;
 
   const body = labBody(['cbc', 'fbs'], slot);
   const made = await api('POST', `${L}/orders`, { token: patientA.token, body });
@@ -712,7 +713,30 @@ async function assistant() {
   check('no token is 401', (await api('GET', A)).status === 401);
   check('a doctor is 403', (await api('GET', A, { token: doctor1.token })).status === 403);
   check('the history can be deleted', (await api('DELETE', `${A}/conversations`, { token: patientA.token })).status === 204 && (await api('GET', `${A}/conversations`, { token: patientA.token })).json.conversations.length === 0);
-}
+  // Photo scan. Nothing here ever reaches an AI model (and so costs nothing): without consent a valid photo stops at the server.
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAATSURBVBhXY/i/lOE/Axw0MPwHACvCBCPFbP2SAAAAAElFTkSuQmCC', 'base64').toString('base64');
+  const scanOn = (await api('GET', A, { token: patientA.token })).json?.scan;
+  check('info says whether photo scanning exists and whether this person agreed', typeof scanOn?.available === 'boolean' && scanOn.consent === null, JSON.stringify(scanOn));
+  const photo = (o: Record<string, unknown> = {}) => ({ kind: 'food', mediaType: 'image/png', image: PNG, ...o });
+  const scanCall = (who: Acct | null, body: unknown) => api('POST', `${A}/scan`, { token: who?.token, body });
+  check('a photo needs a token', (await scanCall(null, photo())).status === 401);
+  check('a doctor cannot scan', (await scanCall(doctor1, photo())).status === 403);
+  for (const [label, body] of [['an unknown kind', photo({ kind: 'weapon' })], ['a gif', photo({ mediaType: 'image/gif' })], ['text that is not base64', photo({ image: 'hello world!' })], ['a non-image file', photo({ image: Buffer.from('%PDF-1.7 not a photo at all').toString('base64') })]] as const) {
+    const b = await scanCall(patientA, body);
+    check(`a bad photo request (${label}) is 400`, b.status === 400 && noLeak(b), `(${b.status})`);
+  }
+  const huge = await scanCall(patientA, photo({ image: 'A'.repeat(5_000_000) }));
+  check('a photo over the size limit is refused as JSON, not a crash', huge.status === 413 && noLeak(huge), `(${huge.status})`);
+  const noConsent = await scanCall(patientA, photo());
+  check(scanOn?.available ? 'a valid photo without agreement is 403 (nothing is sent to the AI)' : 'with AI switched off a valid photo is 503', noConsent.status === (scanOn?.available ? 403 : 503), `(${noConsent.status} ${noConsent.text.slice(0, 120)})`);
+  const urgent = await scanCall(patientA, photo({ note: 'I took too many of these tablets' }));
+  check('emergency words in the note get fixed emergency text, with no AI and no agreement', urgent.status === 200 && urgent.json.kind === 'urgent' && /112/.test(urgent.json.message), `(${urgent.status})`);
+  const agreed = await api('PUT', `${A}/consent`, { token: patientA.token, body: { scan: true } });
+  check('photo agreement is saved separately from AI-written answers', agreed.status === 200 && agreed.json.scan.consent === true && agreed.json.aiConsent === null);
+  const withdrawn = await api('PUT', `${A}/consent`, { token: patientA.token, body: { scan: false } });
+  check('and can be withdrawn', withdrawn.status === 200 && withdrawn.json.scan.consent === false);
+  check('a bad consent value is 400', (await api('PUT', `${A}/consent`, { token: patientA.token, body: { scan: 'yes' } })).status === 400);}
+
 
 /** The newest emailed reset code for an address. Development writes emails into a folder instead of sending them. */
 function latestResetCode(email: string): string | undefined {

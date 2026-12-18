@@ -2,6 +2,7 @@ import { WindowLimiter } from '@careconnect/platform';
 import { ConversationDoc, MessageDoc, ReplyKind, Source, col } from './infra';
 import { Article, KNOWLEDGE, SECTIONS } from './knowledge/articles';
 import { aiWriter } from './llm';
+import { visionAnalyser } from './vision';
 import { Retriever } from './rag/retriever';
 import { CRISIS_REPLY, EMERGENCY_NUMBERS, checkSafety, emergencyReply } from './safety';
 
@@ -45,6 +46,7 @@ export async function info(userId: string) {
   return {
     aiAvailable: aiWriter() !== null,
     aiConsent: s?.aiConsent ?? null, // null = never asked
+    scan: { available: visionAnalyser() !== null, consent: s?.scanConsent ?? null },
     reviewed: KNOWLEDGE.reviewed,
     maxLength: MAX_TEXT,
     disclaimer: DISCLAIMER,
@@ -52,9 +54,17 @@ export async function info(userId: string) {
   };
 }
 
-export async function setConsent(userId: string, ai: unknown) {
-  if (typeof ai !== 'boolean') throw new ChatError(400, 'INVALID_INPUT', 'ai must be true or false');
-  await col.settings().updateOne({ _id: userId }, { $set: { aiConsent: ai, at: new Date() } }, { upsert: true });
+/** `ai` is consent to AI-written chat answers, `scan` to sending photos for analysis. Either or both may be sent. */
+export async function setConsent(userId: string, body: { ai?: unknown; scan?: unknown } | undefined) {
+  const { ai, scan } = body ?? {};
+  if (ai === undefined && scan === undefined) throw new ChatError(400, 'INVALID_INPUT', 'ai must be true or false');
+  if (ai !== undefined && typeof ai !== 'boolean') throw new ChatError(400, 'INVALID_INPUT', 'ai must be true or false');
+  if (scan !== undefined && typeof scan !== 'boolean') throw new ChatError(400, 'INVALID_INPUT', 'scan must be true or false');
+  await col.settings().updateOne(
+    { _id: userId },
+    { $set: { ...(ai !== undefined ? { aiConsent: ai } : {}), ...(scan !== undefined ? { scanConsent: scan } : {}), at: new Date() } },
+    { upsert: true },
+  );
   return info(userId);
 }
 

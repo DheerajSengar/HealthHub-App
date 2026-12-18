@@ -14,6 +14,7 @@ let app: INestApplication;
 let base = '';
 let infra: typeof import('../src/infra');
 let llm: typeof import('../src/llm');
+let vision: typeof import('../src/vision');
 let privateKey: CryptoKey;
 const ISSUER = 'http://identity.test';
 
@@ -40,9 +41,10 @@ before(async () => {
   jwks = createServer((_q, res) => res.setHeader('content-type', 'application/json').end(JSON.stringify({ keys: [jwk] })));
   await new Promise<void>((r) => jwks.listen(0, '127.0.0.1', r));
   mongo = await MongoMemoryServer.create();
-  Object.assign(process.env, { MONGO_URL: mongo.getUri(), MONGO_DB: 'assistant_test', JWT_ISSUER: ISSUER, JWKS_URL: `http://127.0.0.1:${(jwks.address() as { port: number }).port}/jwks.json`, AI_ANSWERS_PER_DAY: '3' });
+  Object.assign(process.env, { MONGO_URL: mongo.getUri(), MONGO_DB: 'assistant_test', JWT_ISSUER: ISSUER, JWKS_URL: `http://127.0.0.1:${(jwks.address() as { port: number }).port}/jwks.json`, AI_ANSWERS_PER_DAY: '3', SCANS_PER_DAY: '4' });
   infra = await import('../src/infra');
   llm = await import('../src/llm');
+  vision = await import('../src/vision');
   await infra.connectDb();
   const { NestFactory } = require('@nestjs/core');
   const { Module } = require('@nestjs/common');
@@ -50,11 +52,16 @@ before(async () => {
   class TestModule {}
   Module({ controllers: [AssistantController] })(TestModule);
   app = await NestFactory.create(TestModule, { logger: ['error'] });
+  const { scanBody } = await import('../src/scan');
+  app.getHttpAdapter().getInstance().use('/v1/assistant/scan', scanBody());
   app.useGlobalFilters(new AssistantErrorFilter());
   await app.listen(0);
   base = `http://127.0.0.1:${(app.getHttpServer().address() as { port: number }).port}`;
 });
-beforeEach(() => llm.setAiWriterForTests(null));
+beforeEach(() => {
+  llm.setAiWriterForTests(null);
+  vision.setVisionForTests(null);
+});
 after(async () => {
   await app?.close();
   await infra?.client.close();
@@ -230,4 +237,172 @@ test('when an account is deleted the assistant forgets that person\u2019s chats 
   assert.equal(await infra.col.messages().countDocuments({ userId: gone.id }), 0);
   assert.equal(await infra.col.settings().countDocuments({ _id: gone.id as never }), 0);
   assert.equal((await call('GET', '/conversations', stays.token)).json.conversations.length, 1, 'someone else\u2019s chats stay');
+});
+
+
+// ------------------------------------------------------------------ photo scan
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAHnOcQAAAAABJRU5ErkJggg==', 'base64');
+const photo = (o: Record<string, unknown> = {}) => ({ kind: 'food', mediaType: 'image/png', image: PNG.toString('base64'), ...o });
+const FOOD = {
+  subject: 'food', confidence: 'medium', title: 'Dal and rice', summary: 'A simple meal.', problem: '',
+  food: { items: [{ name: 'Dal', portion: '1 katori', kcal: 150 }, { name: 'Rice', portion: '1 katori', kcal: 200 }], totalKcalLow: 320, totalKcalHigh: 420, proteinG: 12, carbsG: 65, fatG: 8, tips: ['Add salad.'] },
+  medicine: { name: '', genericName: '', form: '', printedOnPack: '', usedFor: '', howItWorks: '', commonSideEffects: [], cautions: [], whenToSeeDoctor: '' },
+};
+const analyser = (raw: unknown, seen: unknown[] = []) => ({ analyse: async (i: unknown) => (seen.push(i), raw) });
+const scanPost = (token: string, body: unknown) => call('POST', '/scan', token, body);
+
+test('scan: while AI is off the app is told so, and a valid photo gets 503 (consent is not even asked for)', async () => {
+  const p = await person();
+  const i = await call('GET', '', p.token);
+  assert.deepEqual(i.json.scan, { available: false, consent: null });
+  const r = await scanPost(p.token, photo());
+  assert.equal(r.status, 503);
+  assert.equal(r.json.code, 'SCAN_UNAVAILABLE');
+});
+
+test('scan: bad input is a clear 4xx before anything is sent anywhere', async () => {
+  const p = await person();
+  vision.setVisionForTests(analyser(FOOD));
+  await call('PUT', '/consent', p.token, { scan: true });
+  const bad: [string, unknown][] = [
+    ['unknown kind', photo({ kind: 'weapon' })],
+    ['gif', photo({ mediaType: 'image/gif' })],
+    ['no image', photo({ image: undefined })],
+    ['not base64', photo({ image: 'hello world!' })],
+    ['jpeg bytes claimed as png', photo({ image: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]).toString('base64') })],
+    ['a note that is not text', photo({ note: 5 })],
+    ['a note that is too long', photo({ note: 'x'.repeat(201) })],
+  ];
+  for (const [name, body] of bad) assert.equal((await scanPost(p.token, body)).status, 400, name);
+  assert.equal((await scanPost(p.token, undefined)).status, 400, 'no body');
+  const big = Buffer.concat([PNG, Buffer.alloc(3_100_000)]).toString('base64');
+  const tooBig = await scanPost(p.token, photo({ image: big }));
+  assert.equal(tooBig.status, 413);
+  assert.equal(tooBig.json.code, 'TOO_LARGE');
+  const huge = await scanPost(p.token, photo({ image: 'A'.repeat(5_000_000) }));
+  assert.equal(huge.status, 413, 'a body over the route limit is refused as JSON, not a crash');
+  assert.equal(huge.json.code, 'PAYLOAD_TOO_LARGE');
+});
+
+test('scan: it needs a token, a patient, and a photo is never read from an anonymous caller', async () => {
+  assert.equal((await scanPost(undefined as unknown as string, photo())).status, 401);
+  assert.equal((await scanPost(await mint('d', { role: 'doctor' }), photo())).status, 403);
+  // Without a token the big-body parser is not used: a 200 kB body hits the ordinary limit.
+  const r = await fetch(`${base}/v1/assistant/scan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(photo({ image: 'A'.repeat(200_000) })) });
+  assert.ok([401, 413].includes(r.status), String(r.status));
+});
+
+test('scan: a person must agree first, can withdraw, and agreeing to photos does not agree to AI chat answers', async () => {
+  const p = await person();
+  const seen: unknown[] = [];
+  vision.setVisionForTests(analyser(FOOD, seen));
+  const refused = await scanPost(p.token, photo());
+  assert.equal(refused.status, 403);
+  assert.equal(refused.json.code, 'CONSENT_REQUIRED');
+  assert.equal(seen.length, 0, 'nothing reached the model');
+  const agreed = await call('PUT', '/consent', p.token, { scan: true });
+  assert.deepEqual([agreed.json.scan.consent, agreed.json.aiConsent], [true, null]);
+  assert.equal((await scanPost(p.token, photo())).status, 200);
+  assert.equal((await call('PUT', '/consent', p.token, { scan: false })).json.scan.consent, false);
+  assert.equal((await scanPost(p.token, photo())).status, 403);
+  assert.equal((await call('PUT', '/consent', p.token, { scan: 'yes' })).status, 400);
+  assert.equal((await call('PUT', '/consent', p.token, {})).status, 400);
+});
+
+test('scan: a food photo comes back checked, and what the model was sent is only the photo, the kind and the cleaned note', async () => {
+  const p = await person();
+  const seen: any[] = [];
+  vision.setVisionForTests(analyser(FOOD, seen));
+  await call('PUT', '/consent', p.token, { scan: true });
+  const r = await scanPost(p.token, photo({ note: 'one bowl, call 9876543210' }));
+  assert.equal(r.status, 200);
+  assert.equal(r.json.kind, 'food');
+  assert.deepEqual([r.json.food.totalKcalLow, r.json.food.totalKcalHigh], [320, 420]);
+  assert.match(r.json.disclaimer, /not medical advice/);
+  assert.equal(seen.length, 1);
+  assert.deepEqual(Object.keys(seen[0]).sort(), ['data', 'kind', 'mediaType', 'note']);
+  assert.equal(seen[0].kind, 'food');
+});
+
+test('scan: a medicine answer that gives a dose reaches the person without it', async () => {
+  const p = await person();
+  vision.setVisionForTests(
+    analyser({
+      subject: 'medicine', confidence: 'high', title: 'Crocin', summary: 'Pain relief.', problem: '', food: FOOD.food,
+      medicine: { name: 'Crocin', genericName: 'Paracetamol', form: 'tablet', printedOnPack: '500 mg', usedFor: 'Fever. Take 2 tablets every 4 hours.', howItWorks: 'Lowers fever.', commonSideEffects: [], cautions: ['Avoid alcohol.'], whenToSeeDoctor: 'If fever lasts 3 days.' },
+    }),
+  );
+  await call('PUT', '/consent', p.token, { scan: true });
+  const r = await scanPost(p.token, photo({ kind: 'medicine' }));
+  assert.equal(r.json.kind, 'medicine');
+  assert.equal(r.json.medicine.usedFor, 'Fever.');
+  assert.equal(r.json.medicine.printedOnPack, '500 mg');
+  assert.match(r.json.notes[0], /pharmacist/);
+});
+
+test('scan: when the model gives nothing usable the person gets 502 and can try again straight away', async () => {
+  const p = await person();
+  await call('PUT', '/consent', p.token, { scan: true });
+  for (const raw of [null, { subject: 'weapon' }]) {
+    vision.setVisionForTests(analyser(raw));
+    const r = await scanPost(p.token, photo());
+    assert.equal(r.status, 502);
+    assert.equal(r.json.code, 'SCAN_FAILED');
+  }
+  vision.setVisionForTests(analyser(FOOD));
+  assert.equal((await scanPost(p.token, photo())).status, 200, 'the "busy" flag was released');
+});
+
+test('scan: one photo at a time per person, and a daily limit that still answers emergencies', async () => {
+  const p = await person();
+  await call('PUT', '/consent', p.token, { scan: true });
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  vision.setVisionForTests({ analyse: async () => (await gate, FOOD) });
+  const first = scanPost(p.token, photo());
+  await new Promise((r) => setTimeout(r, 100));
+  const second = await scanPost(p.token, photo());
+  assert.equal(second.status, 429);
+  assert.equal(second.json.code, 'BUSY');
+  release();
+  assert.equal((await first).status, 200);
+
+  vision.setVisionForTests(analyser(FOOD));
+  for (let n = 0; n < 2; n++) assert.equal((await scanPost(p.token, photo())).status, 200); // 4 allowed a day: 3 used so far
+  const spent = await scanPost(p.token, photo());
+  assert.equal(spent.status, 429, 'the 5th is refused');
+  assert.equal(spent.json.code, 'RATE_LIMITED');
+  assert.ok(Number(spent.headers.get('retry-after')) > 0);
+  const urgent = await scanPost(p.token, photo({ note: 'my child took too many of these tablets' }));
+  assert.equal(urgent.status, 200, 'an emergency is never stopped by a counter');
+  assert.equal(urgent.json.kind, 'urgent');
+});
+
+test('scan: emergency words in the note get fixed emergency text, with scanning off, no consent and nothing sent to a model', async () => {
+  const p = await person();
+  const seen: unknown[] = [];
+  vision.setVisionForTests(null);
+  const r = await scanPost(p.token, photo({ kind: 'medicine', note: 'I took too many of these pills and feel strange' }));
+  assert.equal(r.status, 200);
+  assert.equal(r.json.kind, 'urgent');
+  assert.match(r.json.message, /call 112/i);
+  assert.ok(r.json.emergency.length >= 2);
+  assert.equal(seen.length, 0);
+  const crisis = await scanPost(p.token, photo({ note: 'I want to kill myself' }));
+  assert.equal(crisis.json.kind, 'urgent');
+  assert.match(crisis.json.message, /14416/);
+});
+
+test('scan: nothing about a photo is stored, and forgetting a person removes their photo consent', async () => {
+  const p = await person();
+  vision.setVisionForTests(analyser(FOOD));
+  await call('PUT', '/consent', p.token, { scan: true });
+  const before = await Promise.all([infra.col.messages().countDocuments({ userId: p.id }), infra.col.conversations().countDocuments({ userId: p.id })]);
+  await scanPost(p.token, photo({ note: 'my private note' }));
+  const dump = JSON.stringify(await infra.col.settings().find({ _id: p.id }).toArray());
+  assert.doesNotMatch(dump, /private note|iVBOR/);
+  assert.deepEqual(await Promise.all([infra.col.messages().countDocuments({ userId: p.id }), infra.col.conversations().countDocuments({ userId: p.id })]), before);
+  const chat = await import('../src/chat');
+  await chat.forgetPerson(p.id);
+  assert.equal(await infra.col.settings().countDocuments({ _id: p.id }), 0);
 });

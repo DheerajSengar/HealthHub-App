@@ -41,7 +41,9 @@ export interface MessageDoc {
 }
 export interface SettingsDoc {
   _id: string; // user id
-  aiConsent: boolean;
+  aiConsent?: boolean;
+  /** Agreed to send photos of food or medicine to be analysed. */
+  scanConsent?: boolean;
   at: Date;
 }
 

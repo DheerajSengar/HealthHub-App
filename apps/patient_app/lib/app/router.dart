@@ -19,6 +19,7 @@ import 'package:patient_app/features/profile/addresses_page.dart';
 import 'package:patient_app/features/profile/edit_profile_page.dart';
 import 'package:patient_app/features/profile/family_page.dart';
 import 'package:patient_app/features/profile/profile_page.dart';
+import 'package:patient_app/features/scan/scan_page.dart';
 import 'package:patient_app/features/referral/referral.dart';
 import 'package:patient_app/features/reminders/reminders_page.dart';
 import 'package:patient_app/features/settings/about_pages.dart';
@@ -85,6 +86,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/profile/settings/privacy', builder: (_, _) => const PrivacyPage()),
       GoRoute(path: '/profile/settings/about', builder: (_, _) => const AboutPage()),
       GoRoute(path: '/assistant', builder: (_, _) => const AssistantPage()),
+      GoRoute(path: '/scan', builder: (_, _) => const ScanPage()),
       GoRoute(path: '/labs', builder: (_, _) => const LabsPage()),
       GoRoute(path: '/labs/checkout', builder: (_, _) => const LabCheckoutPage()),
       GoRoute(path: '/labs/orders', builder: (_, _) => const LabOrdersPage()),
@@ -120,13 +122,15 @@ class _Splash extends StatelessWidget {
   Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
 }
 
-// Footer: Home, My health, Emergency, Profile. Emergency is not a page: it opens the call sheet over whatever tab is showing.
-const _emergencyItem = 2;
-const _profileItem = 3;
+// Footer: Home, My health, Scan, Emergency, Profile. Scan and Emergency are not tabs: Scan opens the camera screen above the
+// tabs and Emergency opens the call sheet over whatever tab is showing.
+const _scanItem = 2;
+const _emergencyItem = 3;
+const _profileItem = 4;
 
 /// Footer position of a shell branch (branches are Home, My health, Profile) and back.
-int _itemOfBranch(int branch) => branch >= 2 ? branch + 1 : branch;
-int _branchOfItem(int item) => item > _emergencyItem ? item - 1 : item;
+int _itemOfBranch(int branch) => branch >= 2 ? branch + 2 : branch;
+int _branchOfItem(int item) => item > _emergencyItem ? item - 2 : item;
 
 class _Shell extends ConsumerWidget {
   const _Shell({required this.shell});
@@ -139,6 +143,10 @@ class _Shell extends ConsumerWidget {
         bottomNavigationBar: NavigationBar(
           selectedIndex: _itemOfBranch(shell.currentIndex),
           onDestinationSelected: (i) {
+            if (i == _scanItem) {
+              context.push('/scan');
+              return;
+            }
             if (i == _emergencyItem) {
               showEmergencySheet(context);
               return;
@@ -152,6 +160,7 @@ class _Shell extends ConsumerWidget {
           destinations: [
             const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
             const NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart), label: 'My health'),
+            const NavigationDestination(icon: Icon(Icons.photo_camera_outlined), selectedIcon: Icon(Icons.photo_camera), label: 'Scan'),
             NavigationDestination(
               icon: Icon(Icons.emergency_outlined, color: Theme.of(context).colorScheme.error),
               selectedIcon: Icon(Icons.emergency, color: Theme.of(context).colorScheme.error),

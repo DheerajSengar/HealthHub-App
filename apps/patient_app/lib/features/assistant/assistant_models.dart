@@ -71,12 +71,15 @@ class Conversation {
 }
 
 class AssistantInfo {
-  const AssistantInfo({required this.aiAvailable, required this.aiConsent, required this.reviewed, required this.maxLength});
+  const AssistantInfo({required this.aiAvailable, required this.aiConsent, required this.reviewed, required this.maxLength, this.scanAvailable = false, this.scanConsent});
   factory AssistantInfo.fromJson(Map<String, dynamic> j) => AssistantInfo(
         aiAvailable: j['aiAvailable'] as bool,
         aiConsent: j['aiConsent'] as bool?,
         reviewed: j['reviewed'] as bool,
         maxLength: j['maxLength'] as int,
+        // An older server has no scan block: photo scanning is then simply not offered.
+        scanAvailable: (j['scan'] is Map ? (j['scan'] as Map)['available'] : null) == true,
+        scanConsent: j['scan'] is Map ? (j['scan'] as Map)['consent'] as bool? : null,
       );
   final bool aiAvailable;
 
@@ -86,4 +89,10 @@ class AssistantInfo {
   /// Whether a doctor has checked the health guide.
   final bool reviewed;
   final int maxLength;
+
+  /// Whether the server can describe photos of food and medicines (needs an AI service switched on).
+  final bool scanAvailable;
+
+  /// null = this person has not been asked about sending photos yet.
+  final bool? scanConsent;
 }
