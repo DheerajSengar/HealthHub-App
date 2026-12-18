@@ -24,6 +24,7 @@ Future<void> pumpApp(
     initialLocation: route,
     routes: [
       GoRoute(path: '/', builder: (_, _) => home),
+      GoRoute(path: '/home', builder: (_, _) => const Scaffold(body: Text('HOME PAGE'))),
       GoRoute(path: '/doctors/:id', builder: (_, _) => home),
       GoRoute(path: '/register', builder: (_, _) => const Scaffold(body: Text('REGISTER PAGE'))),
       GoRoute(path: '/appointments', builder: (_, _) => const Scaffold(body: Text('APPOINTMENTS PAGE'))),

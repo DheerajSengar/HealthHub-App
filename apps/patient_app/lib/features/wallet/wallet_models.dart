@@ -52,6 +52,7 @@ class Wallet {
     required this.maxTopupMinor,
     required this.maxBalanceMinor,
     required this.entries,
+    this.gateway,
   });
 
   factory Wallet.fromJson(Map<String, dynamic> j) {
@@ -65,6 +66,7 @@ class Wallet {
       maxTopupMinor: limits['maxTopupMinor'] as int,
       maxBalanceMinor: limits['maxBalanceMinor'] as int,
       entries: (j['entries'] as List).map((e) => WalletEntry.fromJson(e as Map<String, dynamic>)).toList(),
+      gateway: j['gateway'] as String?,
     );
   }
 
@@ -80,6 +82,9 @@ class Wallet {
 
   /// Newest first.
   final List<WalletEntry> entries;
+
+  /// 'razorpay' when real payments are on (money is added through checkout); null for the sandbox.
+  final String? gateway;
 
   /// The most that can be added right now (limit per top-up, and room left in the wallet).
   int get roomMinor => (maxBalanceMinor - balanceMinor).clamp(0, maxTopupMinor);

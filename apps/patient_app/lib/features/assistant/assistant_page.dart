@@ -217,7 +217,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> {
                 message: m,
                 onAsk: _ask,
                 onRate: (v) => _rate(m, v),
-                onBook: () => context.go('/doctors'),
+                onBook: () => context.push('/doctors'),
               ),
       if (p != null) ...[
         UserBubble(text: p.text),

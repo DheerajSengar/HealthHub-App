@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/app/theme.dart';
 import 'package:patient_app/core/api/api_exception.dart';
 import 'package:patient_app/core/format.dart';
+import 'package:patient_app/features/billing/checkout.dart';
 import 'package:patient_app/features/wallet/wallet_models.dart';
+import 'package:patient_app/features/wallet/wallet_repository.dart';
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/async_states.dart';
 import 'package:patient_app/shared/ui.dart';
@@ -202,6 +204,9 @@ class _AddMoneySheetState extends ConsumerState<AddMoneySheet> {
   bool _declineTestCard = false; // debug builds only
   String? _error;
 
+  /// The gateway took the money but Billing has not confirmed it yet. Kept so that trying again only confirms.
+  CheckoutPaid? _unconfirmed;
+
   @override
   void dispose() {
     _amount.dispose();
@@ -220,21 +225,70 @@ class _AddMoneySheetState extends ConsumerState<AddMoneySheet> {
       _error = null;
     });
     try {
-      await ref.read(walletRepositoryProvider).topUp(
-            topupId: _topupId,
-            amountMinor: minor,
-            // The sandbox gateway lets debug builds pick the test outcome. Release builds never send this.
-            simulate: kDebugMode ? (_declineTestCard ? 'decline' : 'success') : null,
-          );
+      final repo = ref.read(walletRepositoryProvider);
+      if (widget.wallet.gateway != null) {
+        if (!await _addWithCheckout(repo, minor)) return; // cancelled or failed: _error says so
+      } else {
+        await repo.topUp(
+          topupId: _topupId,
+          amountMinor: minor,
+          // The sandbox gateway lets debug builds pick the test outcome. Release builds never send this.
+          simulate: kDebugMode ? (_declineTestCard ? 'decline' : 'success') : null,
+        );
+      }
       ref.invalidate(walletProvider);
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
       if (!mounted) return;
+      if (_unconfirmed != null && !e.isNetwork && (e.status ?? 0) < 500) _unconfirmed = null; // the server refused it
       setState(() {
         _busy = false;
-        _error = e.isNetwork ? '${e.message} If the money went through, trying again will not add it twice.' : e.message;
+        _error = _unconfirmed != null
+            ? '${e.message} Your payment was received. Tap "Confirm payment" to finish.'
+            : e.isNetwork
+                ? '${e.message} If the money went through, trying again will not add it twice.'
+                : e.message;
       });
     }
+  }
+
+  /// Real payment: the server makes the order, the gateway's checkout takes the money, the server verifies it and adds
+  /// it once. Returns false when the person did not pay.
+  Future<bool> _addWithCheckout(WalletRepository repo, int minor) async {
+    var paid = _unconfirmed;
+    if (paid == null) {
+      final order = await repo.startTopupCheckout(topupId: _topupId, amountMinor: minor);
+      final user = ref.read(authProvider).user;
+      final result = await ref.read(checkoutLauncherProvider).open(
+            order,
+            description: 'Add money to your wallet',
+            email: user?.email,
+            name: user?.name,
+          );
+      switch (result) {
+        case CheckoutPaid():
+          paid = _unconfirmed = result;
+        case CheckoutCancelled():
+          if (mounted) {
+            setState(() {
+              _busy = false;
+              _error = 'Payment cancelled. You have not been charged.';
+            });
+          }
+          return false;
+        case CheckoutFailed(:final message):
+          if (mounted) {
+            setState(() {
+              _busy = false;
+              _error = message;
+            });
+          }
+          return false;
+      }
+    }
+    await repo.confirmTopup(topupId: _topupId, paid: paid);
+    _unconfirmed = null;
+    return true;
   }
 
   @override
@@ -278,7 +332,7 @@ class _AddMoneySheetState extends ConsumerState<AddMoneySheet> {
               errorMaxLines: 3,
             ),
           ),
-          if (kDebugMode)
+          if (kDebugMode && w.gateway == null)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Use a test card that is declined (dev)'),
@@ -296,7 +350,11 @@ class _AddMoneySheetState extends ConsumerState<AddMoneySheet> {
               onPressed: _busy || problem != null ? null : _add,
               child: _busy
                   ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text(minor != null && problem == null ? 'Add ${_money(minor)}' : 'Add money'),
+                  : Text(_unconfirmed != null
+                      ? 'Confirm payment'
+                      : minor != null && problem == null
+                          ? 'Add ${_money(minor)}'
+                          : 'Add money'),
             ),
           ),
         ],

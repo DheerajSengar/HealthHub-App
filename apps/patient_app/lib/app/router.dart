@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:patient_app/features/assistant/assistant_page.dart';
 import 'package:patient_app/features/auth/auth_models.dart';
+import 'package:patient_app/features/auth/forgot_password_page.dart';
 import 'package:patient_app/features/auth/login_page.dart';
 import 'package:patient_app/features/auth/register_page.dart';
+import 'package:patient_app/features/emergency/emergency_sheet.dart';
 import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/health/health_page.dart';
 import 'package:patient_app/features/home/home_page.dart';
@@ -13,6 +15,10 @@ import 'package:patient_app/features/profile/addresses_page.dart';
 import 'package:patient_app/features/profile/edit_profile_page.dart';
 import 'package:patient_app/features/profile/family_page.dart';
 import 'package:patient_app/features/profile/profile_page.dart';
+import 'package:patient_app/features/settings/about_pages.dart';
+import 'package:patient_app/features/settings/change_password_page.dart';
+import 'package:patient_app/features/settings/delete_account_page.dart';
+import 'package:patient_app/features/settings/settings_page.dart';
 import 'package:patient_app/features/wallet/wallet_page.dart';
 import 'package:patient_app/features/scheduling/appointments_page.dart';
 import 'package:patient_app/features/scheduling/booking_page.dart';
@@ -21,7 +27,7 @@ import 'package:patient_app/providers.dart';
 
 /// Pure function so the auth guard can be unit-tested without building any widgets.
 String? authRedirect(AuthStatus status, String location) {
-  final onAuthScreen = location == '/login' || location == '/register';
+  final onAuthScreen = location == '/login' || location == '/register' || location == '/forgot';
   switch (status) {
     case AuthStatus.unknown:
       return location == '/splash' ? null : '/splash';
@@ -47,6 +53,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/splash', builder: (_, _) => const _Splash()),
       GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
       GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
+      GoRoute(path: '/forgot', builder: (_, _) => const ForgotPasswordPage()),
+      // Doctors and Visits are no longer tabs: they open above the tabs, and Back returns to where they were opened from.
+      GoRoute(path: '/doctors', builder: (_, s) => DoctorsPage(initialQuery: s.uri.queryParameters['q'])),
+      GoRoute(path: '/appointments', builder: (_, _) => const AppointmentsPage()),
       // Booking is a full-screen flow above the tabs, so back returns to wherever it was opened from (Home or Doctors).
       GoRoute(path: '/book/:id', builder: (_, s) => BookingPage(doctorId: s.pathParameters['id']!)),
       // Profile sub-screens are also full-screen flows above the tabs, so back returns to where they were opened from.
@@ -56,6 +66,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/profile/addresses', builder: (_, _) => const AddressesPage()),
       GoRoute(path: '/profile/addresses/new', builder: (_, _) => const AddressFormPage()),
       GoRoute(path: '/profile/addresses/:id', builder: (_, s) => AddressFormPage(addressId: s.pathParameters['id'])),
+      GoRoute(path: '/profile/settings', builder: (_, _) => const SettingsPage()),
+      GoRoute(path: '/profile/settings/password', builder: (_, _) => const ChangePasswordPage()),
+      GoRoute(path: '/profile/settings/delete', builder: (_, _) => const DeleteAccountPage()),
+      GoRoute(path: '/profile/settings/privacy', builder: (_, _) => const PrivacyPage()),
+      GoRoute(path: '/profile/settings/about', builder: (_, _) => const AboutPage()),
       GoRoute(path: '/assistant', builder: (_, _) => const AssistantPage()),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => _Shell(shell: shell),
@@ -63,12 +78,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [
             GoRoute(path: '/home', builder: (_, _) => const HomePage()),
           ]),
-          StatefulShellBranch(routes: [
-            GoRoute(path: '/doctors', builder: (_, s) => DoctorsPage(initialQuery: s.uri.queryParameters['q'])),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(path: '/appointments', builder: (_, _) => const AppointmentsPage()),
-          ]),
+
           StatefulShellBranch(routes: [
             GoRoute(
               path: '/health',
@@ -92,7 +102,13 @@ class _Splash extends StatelessWidget {
   Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
 }
 
-const _profileBranch = 4;
+// Footer: Home, My health, Emergency, Profile. Emergency is not a page: it opens the call sheet over whatever tab is showing.
+const _emergencyItem = 2;
+const _profileItem = 3;
+
+/// Footer position of a shell branch (branches are Home, My health, Profile) and back.
+int _itemOfBranch(int branch) => branch >= 2 ? branch + 1 : branch;
+int _branchOfItem(int item) => item > _emergencyItem ? item - 1 : item;
 
 class _Shell extends ConsumerWidget {
   const _Shell({required this.shell});
@@ -103,19 +119,27 @@ class _Shell extends ConsumerWidget {
         body: shell,
         floatingActionButton: const AssistantBubble(), // bottom-right on every tab
         bottomNavigationBar: NavigationBar(
-          selectedIndex: shell.currentIndex,
+          selectedIndex: _itemOfBranch(shell.currentIndex),
           onDestinationSelected: (i) {
+            if (i == _emergencyItem) {
+              showEmergencySheet(context);
+              return;
+            }
+            final branch = _branchOfItem(i);
             // The Profile tab stays alive in the background, so the balance it shows can be out of date (a refund
             // arrives a moment after a cancellation). Coming back to it asks Billing again.
-            if (i == _profileBranch && i != shell.currentIndex) ref.invalidate(walletProvider);
-            shell.goBranch(i, initialLocation: i == shell.currentIndex);
+            if (i == _profileItem && branch != shell.currentIndex) ref.invalidate(walletProvider);
+            shell.goBranch(branch, initialLocation: branch == shell.currentIndex);
           },
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-            NavigationDestination(icon: Icon(Icons.medical_services_outlined), selectedIcon: Icon(Icons.medical_services), label: 'Doctors'),
-            NavigationDestination(icon: Icon(Icons.event_outlined), selectedIcon: Icon(Icons.event), label: 'Visits'),
-            NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart), label: 'My health'),
-            NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
+          destinations: [
+            const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+            const NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart), label: 'My health'),
+            NavigationDestination(
+              icon: Icon(Icons.emergency_outlined, color: Theme.of(context).colorScheme.error),
+              selectedIcon: Icon(Icons.emergency, color: Theme.of(context).colorScheme.error),
+              label: 'Emergency',
+            ),
+            const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
           ],
         ),
       );

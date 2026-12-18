@@ -3,11 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/app/theme.dart';
-import 'package:patient_app/app/theme_mode.dart';
 import 'package:patient_app/core/config.dart';
 import 'package:patient_app/core/format.dart';
 import 'package:patient_app/providers.dart';
-import 'package:patient_app/shared/theme_toggle.dart';
 import 'package:patient_app/shared/ui.dart';
 
 class ProfilePage extends ConsumerWidget {
@@ -21,13 +19,12 @@ class ProfilePage extends ConsumerWidget {
     final members = ref.watch(membersProvider).value?.length;
     final addresses = ref.watch(addressesProvider).value?.length;
     final wallet = ref.watch(walletProvider).value;
-    final dark = ref.watch(themeModeProvider) == ThemeMode.dark;
 
     return Scaffold(
       body: ListView(
         padding: EdgeInsets.zero,
         children: [
-          // Header: who you are, with the dark-mode icon in the corner.
+          // Header: who you are.
           Container(
             decoration: BoxDecoration(
               gradient: c.headerGradient,
@@ -36,9 +33,8 @@ class ProfilePage extends ConsumerWidget {
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 8, 24),
+                padding: const EdgeInsets.fromLTRB(20, 16, 8, 24),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Align(alignment: Alignment.centerRight, child: ThemeToggleButton(color: c.onHeader)),
                   Row(children: [
                     CircleAvatar(
                       radius: 32,
@@ -99,7 +95,7 @@ class ProfilePage extends ConsumerWidget {
                 icon: Icons.event_outlined,
                 title: 'My visits',
                 subtitle: 'Upcoming and past appointments',
-                onTap: () => context.go('/appointments'),
+                onTap: () => context.push('/appointments'),
               ),
               InfoCard(
                 icon: Icons.monitor_heart_outlined,
@@ -107,17 +103,11 @@ class ProfilePage extends ConsumerWidget {
                 subtitle: 'Sugar, blood pressure, weight, heart rate',
                 onTap: () => context.go('/health'),
               ),
-              const SizedBox(height: 8),
-              Text('Settings', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 10),
-              Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: SwitchListTile(
-                  secondary: Icon(dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined),
-                  title: const Text('Dark mode'),
-                  value: dark,
-                  onChanged: (_) => ref.read(themeModeProvider.notifier).toggle(),
-                ),
+              InfoCard(
+                icon: Icons.settings_outlined,
+                title: 'Settings',
+                subtitle: 'Password, privacy, emergency numbers, delete account',
+                onTap: () => context.push('/profile/settings'),
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(

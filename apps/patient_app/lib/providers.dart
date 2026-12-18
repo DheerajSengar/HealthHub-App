@@ -35,6 +35,12 @@ final schedulingRepositoryProvider =
 
 final billingRepositoryProvider = Provider<BillingRepository>((ref) => HttpBillingRepository(ref.watch(apiProvider)));
 
+/// 'razorpay' when real payments are on; null while the server uses its sandbox gateway (development only).
+final paymentGatewayProvider = FutureProvider.autoDispose<String?>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(billingRepositoryProvider).gateway();
+});
+
 /// How often to re-check an appointment after paying, while Billing's event travels to Scheduling (usually < 2 s).
 final settlePollIntervalProvider = Provider<Duration>((ref) => const Duration(seconds: 1));
 

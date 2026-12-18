@@ -10,6 +10,7 @@ import 'package:patient_app/features/auth/auth_models.dart';
 import 'package:patient_app/features/auth/auth_repository.dart';
 import 'package:patient_app/features/billing/billing_models.dart';
 import 'package:patient_app/features/billing/billing_repository.dart';
+import 'package:patient_app/features/billing/checkout.dart';
 import 'package:patient_app/features/profile/profile_models.dart';
 import 'package:patient_app/features/profile/profile_repository.dart';
 import 'package:patient_app/features/scheduling/scheduling_models.dart';
@@ -63,6 +64,64 @@ class FakeAuthRepository implements AuthRepository {
 
   @override
   Future<void> logout() async => logouts++;
+
+  final forgotRequests = <String>[];
+  final resets = <({String email, String code, String newPassword})>[];
+  final passwordChanges = <({String current, String next})>[];
+  final deletions = <({String password, int? giveUp})>[];
+  var signOutEverywhereCalls = 0;
+
+  /// Thrown by the next account call (forgot / reset / change / sign out everywhere / delete), once.
+  Object? accountError;
+
+  void _maybeFail() {
+    final e = accountError;
+    accountError = null;
+    if (e != null) throw e;
+  }
+
+  @override
+  Future<void> forgotPassword(String email) async {
+    forgotRequests.add(email);
+    _maybeFail();
+  }
+
+  @override
+  Future<void> resetPassword({required String email, required String code, required String newPassword}) async {
+    resets.add((email: email, code: code, newPassword: newPassword));
+    _maybeFail();
+  }
+
+  @override
+  Future<void> changePassword({required String currentPassword, required String newPassword}) async {
+    passwordChanges.add((current: currentPassword, next: newPassword));
+    _maybeFail();
+  }
+
+  @override
+  Future<void> signOutEverywhere() async {
+    signOutEverywhereCalls++;
+    _maybeFail();
+  }
+
+  @override
+  Future<void> deleteAccount({required String password, int? giveUpWalletMinor}) async {
+    deletions.add((password: password, giveUp: giveUpWalletMinor));
+    _maybeFail();
+  }
+}
+
+/// Stands in for the Razorpay screen: each open() returns the next queued result (default: the person paid).
+class FakeCheckoutLauncher implements CheckoutLauncher {
+  final results = <CheckoutResult>[];
+  final opened = <({CheckoutOrder order, String description})>[];
+
+  @override
+  Future<CheckoutResult> open(CheckoutOrder order, {required String description, String? email, String? name}) async {
+    opened.add((order: order, description: description));
+    if (results.isNotEmpty) return results.removeAt(0);
+    return CheckoutPaid(paymentId: 'pay_${opened.length}', orderId: order.orderId, signature: 'sig_${opened.length}');
+  }
 }
 
 const doctorRao = Doctor(id: 'd1', displayName: 'Dr. Asha Rao', specialty: 'General Medicine', feeMinor: 50000, currency: 'INR');
@@ -150,6 +209,41 @@ class FakeBillingRepository implements BillingRepository {
   /// Called when a payment succeeds (a test can use it to mimic the event reaching Scheduling).
   void Function(String appointmentId)? onPaid;
 
+  /// 'razorpay' makes the app use checkout; null is the sandbox.
+  String? gatewayName;
+  final checkouts = <String>[];
+  final confirmations = <({String appointmentId, CheckoutPaid paid})>[];
+
+  /// Outcomes for successive confirmCheckout() calls: null = success, otherwise the error to throw.
+  final confirmOutcomes = <Object?>[];
+
+  @override
+  Future<String?> gateway() async => gatewayName;
+
+  @override
+  Future<CheckoutOrder> startCheckout(String appointmentId) async {
+    checkouts.add(appointmentId);
+    return CheckoutOrder(keyId: 'rzp_test_key', orderId: 'order_$appointmentId', amountMinor: feeMinor, currency: 'INR');
+  }
+
+  @override
+  Future<Payment> confirmCheckout(String appointmentId, CheckoutPaid paid) async {
+    confirmations.add((appointmentId: appointmentId, paid: paid));
+    final outcome = confirmOutcomes.isEmpty ? null : confirmOutcomes.removeAt(0);
+    if (outcome != null) throw outcome;
+    onPaid?.call(appointmentId);
+    return Payment(
+      id: 'p1',
+      appointmentId: appointmentId,
+      status: PaymentStatus.succeeded,
+      amountMinor: feeMinor,
+      currency: 'INR',
+      attempts: 1,
+      maxAttempts: 3,
+      method: 'online',
+    );
+  }
+
   @override
   Future<Payment> pay(String appointmentId, {String? simulate}) async {
     calls.add((appointmentId: appointmentId, simulate: simulate));
@@ -190,13 +284,16 @@ class FakeBillingRepository implements BillingRepository {
 
 /// In-memory stand-in for Billing's wallet endpoints, with the same idempotency (one top-up id = one credit).
 class FakeWalletRepository implements WalletRepository {
-  FakeWalletRepository({int balanceMinor = 0, this.sandbox = true, this.canTopUp = true, List<WalletEntry>? entries})
+  FakeWalletRepository({int balanceMinor = 0, this.sandbox = true, this.canTopUp = true, this.gateway, List<WalletEntry>? entries})
       : balance = balanceMinor,
         history = [...?entries];
 
   int balance;
   final bool sandbox;
   final bool canTopUp;
+  final String? gateway;
+  final checkoutStarts = <({String topupId, int amountMinor})>[];
+  final confirmedTopups = <({String topupId, CheckoutPaid paid})>[];
 
   /// Newest first.
   final List<WalletEntry> history;
@@ -222,12 +319,34 @@ class FakeWalletRepository implements WalletRepository {
         maxTopupMinor: 500000,
         maxBalanceMinor: 1000000,
         entries: [...history],
+        gateway: gateway,
       );
 
   @override
   Future<Wallet> wallet() async {
     loads++;
     if (loadError != null) throw loadError!;
+    return _build();
+  }
+
+  @override
+  Future<CheckoutOrder> startTopupCheckout({required String topupId, required int amountMinor}) async {
+    checkoutStarts.add((topupId: topupId, amountMinor: amountMinor));
+    final o = failNext.isEmpty ? null : failNext.removeAt(0);
+    if (o != null) throw o;
+    return CheckoutOrder(keyId: 'rzp_test_key', orderId: 'order_$topupId', amountMinor: amountMinor, currency: 'INR');
+  }
+
+  @override
+  Future<Wallet> confirmTopup({required String topupId, required CheckoutPaid paid}) async {
+    confirmedTopups.add((topupId: topupId, paid: paid));
+    final o = failNext.isEmpty ? null : failNext.removeAt(0);
+    if (o != null) throw o;
+    if (_seen.add(topupId)) {
+      final amount = checkoutStarts.firstWhere((s) => s.topupId == topupId).amountMinor;
+      balance += amount;
+      history.insert(0, WalletEntry(id: 'topup:$topupId', kind: WalletEntryKind.topup, amountMinor: amount, balanceAfterMinor: balance, at: DateTime.utc(2030, 1, 10, 10)));
+    }
     return _build();
   }
 

@@ -45,6 +45,27 @@ class AuthController extends Notifier<AuthState> {
     if (ref.mounted) state = const AuthState.unauthenticated();
   }
 
+  Future<void> changePassword(String current, String next) =>
+      ref.read(authRepositoryProvider).changePassword(currentPassword: current, newPassword: next);
+
+  /// Ends every session on every device, this one included.
+  Future<void> signOutEverywhere() async {
+    await ref.read(authRepositoryProvider).signOutEverywhere();
+    if (ref.mounted) state = const AuthState.unauthenticated();
+  }
+
+  /// The account is gone on the server; this phone forgets the person too (their readings stay encrypted on the device
+  /// only until [afterDelete] has removed them).
+  Future<void> deleteAccount({required String password, int? giveUpWalletMinor, Future<void> Function()? afterDelete}) async {
+    await ref.read(authRepositoryProvider).deleteAccount(password: password, giveUpWalletMinor: giveUpWalletMinor);
+    try {
+      await afterDelete?.call();
+    } catch (_) {
+      // Clearing local copies is best effort: the account itself is already deleted.
+    }
+    if (ref.mounted) state = const AuthState.unauthenticated();
+  }
+
   /// The person renamed themselves in Edit profile: greetings everywhere should use the new name straight away.
   void renamed(String name) {
     final user = state.user;

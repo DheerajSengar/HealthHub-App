@@ -68,11 +68,14 @@ void main() {
   });
 
   group('App shell', () {
-    testWidgets('a signed-in launch lands on Home with five tabs', (tester) async {
+    testWidgets('a signed-in launch lands on Home with Home, My health, Emergency and Profile in the footer', (tester) async {
       await Shell().pump(tester);
       expect(find.text('Hello, Asha'), findsOneWidget);
-      for (final l in ['Home', 'Doctors', 'Visits', 'My health', 'Profile']) {
+      for (final l in ['Home', 'My health', 'Emergency', 'Profile']) {
         expect(navItem(l), findsOneWidget, reason: l);
+      }
+      for (final l in ['Doctors', 'Visits']) {
+        expect(navItem(l), findsNothing, reason: '$l is no longer in the footer');
       }
     });
 
@@ -126,14 +129,15 @@ void main() {
       expect(find.text('Dr. Asha Rao'), findsNothing);
     });
 
-    testWidgets('a second search replaces the first (the page is kept alive between tabs)', (tester) async {
+    testWidgets('a second search from Home replaces the first (Doctors opens above Home each time)', (tester) async {
       await Shell().pump(tester);
       await tester.enterText(find.byType(TextField).first, 'cardio');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
 
-      await tester.tap(navItem('Home'));
+      await tester.pageBack();
       await tester.pumpAndSettle();
+      expect(find.text('Hello, Asha'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, 'general');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();

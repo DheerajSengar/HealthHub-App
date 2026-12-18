@@ -97,7 +97,7 @@ void main() {
       await openTab(tester, 'Profile'); // loads the wallet: ₹1,200
       w.balance = 20000; // spent on another device since
 
-      await openTab(tester, 'Visits');
+      await openVisits(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Pay ₹500'));
       await tester.pumpAndSettle();
 

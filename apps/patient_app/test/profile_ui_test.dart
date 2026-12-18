@@ -100,17 +100,16 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the Profile screen has a Dark mode switch that stays in step with the icon', (tester) async {
+    testWidgets('the Profile screen has no dark-mode icon or switch; Home keeps its icon', (tester) async {
       final h = Harness();
       await h.pump(tester);
       await openTab(tester, 'Profile');
-      expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
-      await tester.tap(find.byType(SwitchListTile));
-      await tester.pumpAndSettle();
-      expect(themeOf(tester), ThemeMode.dark);
-      expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+      expect(find.byType(SwitchListTile), findsNothing);
+      expect(find.text('Dark mode'), findsNothing);
+      expect(find.byIcon(Icons.dark_mode_outlined), findsNothing);
+      expect(find.byIcon(Icons.light_mode_outlined), findsNothing);
       await openTab(tester, 'Home');
-      expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
     });
 
     test('loadSavedThemeMode: dark only for "dark"; anything else, or broken storage, is light', () async {
@@ -840,7 +839,7 @@ void main() {
       ];
       await h.pump(tester);
       expect(find.text('For Meera Rao (Parent)'), findsOneWidget, reason: 'Home upcoming card');
-      await openTab(tester, 'Visits');
+      await openVisits(tester);
       expect(find.text('For Meera Rao (Parent)'), findsOneWidget);
     });
 

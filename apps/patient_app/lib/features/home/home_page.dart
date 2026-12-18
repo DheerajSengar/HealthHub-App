@@ -58,7 +58,7 @@ class HomePage extends ConsumerWidget {
                   SizedBox(height: 8),
                   _HealthGlance(),
                   SizedBox(height: 24),
-                  _SectionTitle('Book a doctor', action: 'See all', route: '/doctors'),
+                  _SectionTitle('Book a doctor', action: 'See all', route: '/doctors', push: true),
                   SizedBox(height: 8),
                   _DoctorStrip(),
                 ],
@@ -108,7 +108,7 @@ class _Header extends StatelessWidget {
                   textInputAction: TextInputAction.search,
                   onSubmitted: (q) {
                     final text = q.trim();
-                    context.go(text.isEmpty ? '/doctors' : '/doctors?q=${Uri.encodeQueryComponent(text)}');
+                    context.push(text.isEmpty ? '/doctors' : '/doctors?q=${Uri.encodeQueryComponent(text)}');
                   },
                   decoration: InputDecoration(
                     hintText: "Search a doctor or speciality, e.g. 'Cardiology'",
@@ -131,17 +131,20 @@ class _Header extends StatelessWidget {
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title, {required this.action, required this.route});
+  const _SectionTitle(this.title, {required this.action, required this.route, this.push = false});
   final String title;
   final String action;
   final String route;
+
+  /// Doctors and Visits are screens above the tabs (so Back returns to Home); My health is a tab.
+  final bool push;
 
   @override
   Widget build(BuildContext context) => Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
-          TextButton(onPressed: () => context.go(route), child: Text(action)),
+          TextButton(onPressed: () => push ? context.push(route) : context.go(route), child: Text(action)),
         ],
       );
 }
@@ -187,7 +190,7 @@ class _UpcomingVisit extends ConsumerWidget {
                   ]),
                 ),
               ]);
-              final button = FilledButton(onPressed: () => context.go('/doctors'), child: const Text('Find a doctor'));
+              final button = FilledButton(onPressed: () => context.push('/doctors'), child: const Text('Find a doctor'));
               // Side by side only when both fit: a small phone or large text puts the button underneath.
               return LayoutBuilder(
                 builder: (context, box) => box.maxWidth < MediaQuery.textScalerOf(context).scale(290)
@@ -198,7 +201,7 @@ class _UpcomingVisit extends ConsumerWidget {
             final a = upcoming.first;
             final status = a.effectiveStatus(now);
             return InkWell(
-              onTap: () => context.go('/appointments'),
+              onTap: () => context.push('/appointments'),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text('Upcoming visit', style: t.textTheme.labelLarge)),
@@ -235,9 +238,9 @@ class _QuickActions extends StatelessWidget {
   Widget build(BuildContext context) => const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: _ActionTile(icon: Icons.medical_services_outlined, label: 'Find a doctor', route: '/doctors')),
+          Expanded(child: _ActionTile(icon: Icons.medical_services_outlined, label: 'Find a doctor', route: '/doctors', push: true)),
           SizedBox(width: 10),
-          Expanded(child: _ActionTile(icon: Icons.event_outlined, label: 'Visits', route: '/appointments')),
+          Expanded(child: _ActionTile(icon: Icons.event_outlined, label: 'Visits', route: '/appointments', push: true)),
           SizedBox(width: 10),
           Expanded(child: _ActionTile(icon: Icons.monitor_heart_outlined, label: 'My health', route: '/health')),
           SizedBox(width: 10),

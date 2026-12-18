@@ -160,3 +160,18 @@ NestJS (TypeScript) services, MongoDB per service (database-per-service; a stand
 - **No doses, no diagnosis.** A test keeps doses out of the guide, and an AI reply that contains one is thrown away.
 - **AI is off by default and opt-in per person,** because it sends questions to an outside company and costs money.
 - **In-memory search, no vector database.** Under a hundred articles do not need one; a dense-embedding ranking can join the fusion later if the evaluation shows it helps.
+
+## 18. ADR-007: deleting an account
+- **One request, then events.** Identity checks the password and asks Scheduling (open visits) and Billing (wallet) with the person's own token, then deletes. Scheduling, Billing and the Assistant each remove what they hold when they receive `UserDeleted`, so no service reaches into another's database.
+- **Refuse rather than lose.** A visit still held or booked blocks deletion (409 `UPCOMING_VISITS`): cancelling is the person's decision and has refunds attached. Wallet money blocks it too (409 `WALLET_NOT_EMPTY`) unless the app sends `giveUpWalletMinor` equal to the exact balance, so giving money up is an explicit act on the exact amount, never a side effect. Wallet money cannot be withdrawn anyway; a refund-to-source path is a later option if the operator wants one.
+- **A marker, not a hole.** The user row becomes an anonymous marker (email `deleted:<id>`, no name, no password hash, no roles) kept for a retention window so the event can be relayed and ids in old records still resolve, then purged. The email address can be registered again as a new person.
+- **Staff accounts are not self-deletable** (403): an operator removes them.
+- **Events carry ids only** (`userId`, and the amount given up).
+
+## 19. ADR-008: real payments with a hosted gateway
+- **Hosted checkout.** Card and UPI details are typed on Razorpay's screen and never reach the app or the servers, which keeps the card-data burden off us.
+- **The server decides the amount,** always from the stored payment or top-up, never from the request. The order is created once (a charge lock claims it), so double taps and retries share one order.
+- **A result is a claim until verified.** The app sends the checkout signature; the server checks it, then fetches the payment from the gateway and checks status, order, amount and currency. The webhook (raw-body HMAC with its own secret) does the same settling, so a phone that died after paying still ends correctly. Both paths settle through one idempotent function.
+- **Money that should not be kept is given back automatically:** a payment after the hold ended, a second payment for one visit, a top-up that would overfill the wallet. Refunds carry an idempotency key.
+- **Configuration fails closed:** a partial Razorpay setting stops the service; a live key is refused outside production; the gateway address can only be overridden outside production (for the test stand-in); the sandbox stays refused in production.
+- **Not yet proven against the real service** (see README): it needs a test-mode run with real `rzp_test_` keys.

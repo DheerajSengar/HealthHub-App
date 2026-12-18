@@ -11,6 +11,9 @@ abstract class HealthRepository {
   Future<void> add(VitalEntry entry);
 
   Future<void> remove(String id);
+
+  /// Removes every reading of this person from this phone (used when they delete their account).
+  Future<void> deleteAll();
 }
 
 /// Each signed-in user gets their own bucket, so two people sharing a phone never see each other's readings.
@@ -78,6 +81,13 @@ class LocalHealthRepository implements HealthRepository {
         await _persist(next);
         _cache = next;
       });
+
+  @override
+  Future<void> deleteAll() => _serialized(() async {
+        await _store.delete(_key);
+        await _store.delete('$_key.corrupt');
+        _cache = [];
+      });
 }
 
 /// Used while nobody is signed in (e.g. for a frame during sign-out). Shows nothing and refuses to store anything.
@@ -90,4 +100,7 @@ class NoUserHealthRepository implements HealthRepository {
 
   @override
   Future<void> remove(String id) => Future.error(StateError('No signed-in user'));
+
+  @override
+  Future<void> deleteAll() async {}
 }

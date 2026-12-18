@@ -99,7 +99,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           child: Text(_error!, style: TextStyle(color: t.colorScheme.error)),
                         ),
                       ],
-                      const SizedBox(height: 24),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _busy ? null : () => context.go('/forgot'),
+                          child: const Text('Forgot password?'),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       FilledButton(
                         onPressed: _busy ? null : _submit,
                         child: _busy

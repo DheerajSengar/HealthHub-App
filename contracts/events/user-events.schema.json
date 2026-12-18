@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "User events (v1), published by Identity",
+  "description": "Same envelope as the other events. Delivery is at-least-once: consumers must be idempotent on eventId. Ids and amounts only: never names, emails or what the person did.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "payload"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": {
+      "enum": ["UserDeleted"],
+      "description": "UserDeleted: the person deleted their account. Scheduling cancels their held visits and drops family links, Billing deletes their wallet, the Assistant deletes their chats."
+    },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "payload": {
+      "type": "object",
+      "required": ["userId"],
+      "properties": {
+        "userId": { "type": "string" },
+        "walletGivenUpMinor": { "type": "integer", "minimum": 0, "description": "Wallet money the person agreed to give up, in minor units (paise)" }
+      }
+    }
+  }
+}

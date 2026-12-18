@@ -24,7 +24,7 @@ void main() {
   testWidgets('the bubble floats bottom-right on every tab and opens the chat as its own page', (tester) async {
     final h = Harness();
     await h.pump(tester);
-    for (final tab in ['Home', 'Doctors', 'Visits', 'My health', 'Profile']) {
+    for (final tab in ['Home', 'My health', 'Profile']) {
       await openTab(tester, tab);
       expect(find.byType(AssistantBubble), findsOneWidget, reason: tab);
       final center = tester.getCenter(find.byType(AssistantBubble));

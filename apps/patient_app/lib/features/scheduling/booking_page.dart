@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -90,7 +92,11 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       ref.invalidate(appointmentsProvider);
       ref.invalidate(slotsProvider(widget.doctorId));
       messenger.showSnackBar(const SnackBar(content: Text('Slot held. Complete payment to confirm.')));
-      if (mounted) context.go('/appointments');
+      if (mounted) {
+        // Home underneath, so Back from the visits list returns there (Visits is no longer a tab).
+        context.go('/home');
+        unawaited(context.push('/appointments'));
+      }
     } on ApiException catch (e) {
       if (e.code == 'SLOT_UNAVAILABLE') {
         _attemptKey = null;

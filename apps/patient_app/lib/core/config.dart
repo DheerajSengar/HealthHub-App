@@ -6,6 +6,10 @@
 ///   adb reverse tcp:3001 tcp:3001 && adb reverse tcp:3002 tcp:3002 && adb reverse tcp:3003 tcp:3003 && adb reverse tcp:3004 tcp:3004
 /// so that "localhost" on the phone reaches the laptop (and the traffic never touches the office Wi-Fi).
 class AppConfig {
+  /// Keep in step with ersion: in pubspec.yaml.
+  static const version = '1.0.0';
+  static const emergencyAmbulance = '108';
+  static const emergencyGeneral = '112';
   static const identityUrl = String.fromEnvironment('IDENTITY_URL', defaultValue: 'http://localhost:3002');
   static const schedulingUrl = String.fromEnvironment('SCHEDULING_URL', defaultValue: 'http://localhost:3001');
   static const billingUrl = String.fromEnvironment('BILLING_URL', defaultValue: 'http://localhost:3003');

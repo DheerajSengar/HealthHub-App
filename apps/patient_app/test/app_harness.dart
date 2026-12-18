@@ -5,6 +5,7 @@ import 'package:patient_app/app/app.dart';
 import 'package:patient_app/app/theme_mode.dart';
 import 'package:patient_app/core/api/token_store.dart';
 import 'package:patient_app/core/storage/local_store.dart';
+import 'package:patient_app/features/billing/checkout.dart';
 import 'package:patient_app/features/health/health_repository.dart';
 import 'package:patient_app/providers.dart';
 
@@ -30,6 +31,7 @@ class Harness {
   final scheduling = FakeSchedulingRepository();
   final assistant = FakeAssistantRepository();
   final dialled = <String>[];
+  final checkout = FakeCheckoutLauncher();
   late final FakeBillingRepository billing;
 
   Future<void> pump(WidgetTester tester) async {
@@ -44,6 +46,7 @@ class Harness {
         authRepositoryProvider.overrideWithValue(auth),
         schedulingRepositoryProvider.overrideWithValue(scheduling),
         billingRepositoryProvider.overrideWithValue(billing),
+        checkoutLauncherProvider.overrideWithValue(checkout),
         walletRepositoryProvider.overrideWithValue(wallet),
         profileRepositoryProvider.overrideWithValue(profile),
         healthRepositoryProvider.overrideWithValue(LocalHealthRepository(MemoryLocalStore(), 'u1')),
@@ -55,6 +58,7 @@ class Harness {
         localStoreProvider.overrideWithValue(store),
         initialThemeModeProvider.overrideWithValue(initialTheme),
         clockProvider.overrideWithValue(() => fixedNow),
+        settlePollIntervalProvider.overrideWithValue(const Duration(milliseconds: 10)),
       ],
       child: const App(),
     ));
@@ -66,6 +70,13 @@ Finder navItem(String label) => find.descendant(of: find.byType(NavigationBar), 
 
 Future<void> openTab(WidgetTester tester, String label) async {
   await tester.tap(navItem(label));
+  await tester.pumpAndSettle();
+}
+
+/// Home -> the Visits screen (it is no longer a tab; it opens above Home and Back returns there).
+Future<void> openVisits(WidgetTester tester) async {
+  await openTab(tester, 'Home');
+  await tester.tap(find.text('Visits').first);
   await tester.pumpAndSettle();
 }
 
