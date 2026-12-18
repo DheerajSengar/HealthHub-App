@@ -156,6 +156,20 @@ services:
     depends_on:
       mongo: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
+
+  content:
+    build: { context: .., dockerfile: services/content/Dockerfile }
+    profiles: ["full"]
+    environment:
+      PORT: 3006
+      JWT_ISSUER: http://identity:3002
+      JWKS_URL: http://identity:3002/.well-known/jwks.json
+      MONGO_URL: mongodb://mongo:27017/?directConnection=true
+      MONGO_DB: careconnect_content
+      # CONTENT_SEED=1 (invented sample slides) is refused in production: admins publish the real ones.
+    ports: ["127.0.0.1:3006:3006"]
+    depends_on:
+      mongo: { condition: service_healthy }
 volumes:
   mongodata:
   miniodata:

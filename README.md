@@ -13,6 +13,7 @@ services/scheduling/   doctors, slots, booking, state machine, outbox, payment-e
 services/billing/      one payment per appointment, sandbox provider, refunds, outbox
 services/assistant/    health chat: guide search, emergency rules, optional AI, stored conversations
 services/diagnostics/  lab tests: catalogue, collection slots, orders, DEMO lab pipeline and reports
+services/content/      home slides and notices that an admin publishes (the bell and the carousel)
 dev/                  Docker-free dev stack (runs all four services) + seed data + e2e script
 apps/patient_app/     Flutter patient app (Riverpod, go_router, Dio)
 ```
@@ -27,6 +28,7 @@ apps/patient_app/     Flutter patient app (Riverpod, go_router, Dio)
 | Billing | `careconnect_billing` | `payments`, `wallets`, `topups` |
 | Assistant | `careconnect_assistant` | `conversations`, `messages`, `assistant_settings` |
 | Diagnostics | `careconnect_diagnostics` | `lab_orders`, `lab_slots` |
+| Content | `careconnect_content` | `banners`, `notices` |
 | Event bus | `careconnect_bus` | `bus_subscriptions`, `bus_deliveries` |
 
 - Start: `docker compose -f infra/docker-compose.yml up -d mongo rabbitmq`
@@ -147,6 +149,23 @@ There are two providers. The **sandbox** is enabled by `PAYMENTS_SANDBOX=1` and 
 - Paying a visit from the wallet takes the fee with the same lock that stops double card charges and does not use up a card attempt. If the hold ended while paying, the money is given back at once. If the server dies between taking the money and marking the payment paid, voiding the payment (hold expiry or cancel) gives the money back.
 - A payment is refunded to where the money came from: wallet-paid goes back to the wallet, online-paid goes back through the gateway (`PaymentRefunded.refundedTo`). Events (`WalletCredited`, `WalletDebited`) carry ids and amounts only.
 
+## Content service (port 3006): home slides and notices
+
+What an **admin** publishes for everyone: the promo **slides** in the Home carousel and the **notices** under the bell. It holds no personal data, so it has no events and no link to the other services except verifying Identity's tokens.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | /v1/content/banners | the slides to show now: active, inside their dates, in the admin's order, at most 10. Any signed-in person. Public fields only |
+| GET | /v1/content/notices | active, unexpired notices, newest first, at most 30 |
+| GET | /v1/content/options | the fixed lists an admin tool offers (themes, icons, screens, notice kinds). Admin |
+| GET / POST | /v1/content/admin/banners | all slides including hidden ones; create with a client-made UUID `id` (a repeat returns the first, 200) |
+| PUT / DELETE | /v1/content/admin/banners/:id | change (whole slide) / delete |
+| PUT | /v1/content/admin/banners-order | `{ids: [...]}`, the new order |
+| GET / POST / PUT / DELETE | /v1/content/admin/notices[/:id] | the same for notices |
+
+Checks on what an admin types: title 60 characters, subtitle 140, button text 24, notice title 80 and body 500 (too long is refused, never silently cut); theme, icon and notice kind come from fixed lists; **a slide opens an app screen from a fixed list, never a web address** (so a stolen admin login cannot point people at a look-alike site); a button needs a screen to open; a picture must be `https://`; at most 50 slides and 200 notices. Patients and doctors get 403 on every admin route.
+
+`CONTENT_SEED=1` (the dev stack sets it) adds four sample slides and one notice **only to an empty database**; the service refuses it in production, so real patients never see invented announcements. In the app, sign in as the admin (`admin@careconnect.test`) and open Profile, Manage home content.
 ## Diagnostics service (port 3005): lab tests
 
 **There is no real laboratory behind this yet.** The service is a complete booking flow with a *simulated* lab, switched on only by `LAB_DEMO=1` (the dev stack sets it; the service refuses to start with it in production). Without it, booking answers `501 LAB_NOT_CONFIGURED`. Every report carries `demo: true` and the app shows "Demo values. Not from a real lab." Values are made up, deterministic per order, about three in four inside the typical range. Prices, test names and ranges are placeholders until a lab partner supplies real ones. Payment is **at collection** (the person pays the collector), so nothing is charged online and Billing is not involved; online prepay is a later step.
@@ -219,7 +238,7 @@ Needs Node 20.19+ (NestJS 12 and the MongoDB 7 driver require it), a local Mongo
 ```
 cd libs/eventbus && npm install && npm run build           # once, and after editing the library
 cd ../platform && npm install && npm run build            # same
-cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + Assistant :3004 + Diagnostics :3005 + seed data, bound to 127.0.0.1
+cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + Assistant :3004 + Diagnostics :3005 + Content :3006 + seed data, bound to 127.0.0.1
 npm run e2e                                                # (second terminal) book, pay, decline, cancel, expire against the live stack
 npm run api:check                                          # (second terminal) 202 checks: every endpoint, bad input, other people's data, forged tokens, limits
 npm run db:report                                          # (second terminal) what each service stored, and that nothing is in the wrong database
@@ -230,6 +249,7 @@ adb reverse tcp:3002 tcp:3002
 adb reverse tcp:3003 tcp:3003
 adb reverse tcp:3004 tcp:3004
 adb reverse tcp:3005 tcp:3005
+adb reverse tcp:3006 tcp:3006
 flutter run
 ```
 Seeded dev accounts (password `DevOnly!Passw0rd`, public: keep the stack on localhost): `patient@careconnect.test`, `admin@careconnect.test`, and doctors `dr.rao` / `dr.shah` / `dr.iyer` at `@careconnect.test`.

@@ -182,3 +182,11 @@ NestJS (TypeScript) services, MongoDB per service (database-per-service; a stand
 **Why.** Booking, slots, status and reports are a different business capability from visits and money, and a real partner lab will plug in behind this service without touching the others. No real lab account exists, so inventing results is only acceptable when it can never be mistaken for real: `demo: true` on every report, a banner in the app, and a refusal to run in production. Paying the collector avoids tying Billing (whose payments are keyed on an appointment) to a second kind of order.
 
 **Consequences.** Replacing the simulator with a partner means a new adapter and webhook; the catalogue and prices must come from them. Online prepay needs Billing to support more than appointments.
+
+## ADR-010: Home content is a separate Content service, and slides can only open app screens
+
+**Decision.** The Home slides and the notices under the bell live in their own service (`services/content`, port 3006, database `careconnect_content`). Admins write them; every signed-in person reads the active ones. A slide's action is one of a fixed list of app screens, never a web address, and pictures must be `https://`.
+
+**Why.** Marketing copy changes weekly and must not need an app release or a change to Identity or Scheduling, and it holds no personal data, so it needs none of the event plumbing. An admin account is the most valuable thing to steal: if a slide could open any URL, a stolen login would let an attacker send every patient to a look-alike sign-in page. A fixed list of screens removes that. Text limits are enforced by refusing, not truncating, so a sentence is never cut into something that misleads.
+
+**Consequences.** Adding a new screen a slide may open means adding it to the list in the service and in the app. Images are only linked, not uploaded; an upload path needs storage and scanning first. Reminders and appointment alarms stay on the phone (they are personal and need no server).

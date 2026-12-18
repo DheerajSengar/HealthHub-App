@@ -15,7 +15,8 @@ const SCHEDULING = process.env.SCHEDULING_URL ?? 'http://127.0.0.1:3001';
 const BILLING = process.env.BILLING_URL ?? 'http://127.0.0.1:3003';
 const ASSISTANT = process.env.ASSISTANT_URL ?? 'http://127.0.0.1:3004';
 const DIAGNOSTICS = process.env.DIAGNOSTICS_URL ?? 'http://127.0.0.1:3005';
-for (const u of [IDENTITY, SCHEDULING, BILLING, ASSISTANT, DIAGNOSTICS]) {
+const CONTENT = process.env.CONTENT_URL ?? 'http://127.0.0.1:3006';
+for (const u of [IDENTITY, SCHEDULING, BILLING, ASSISTANT, DIAGNOSTICS, CONTENT]) {
   if (!['127.0.0.1', 'localhost', '::1'].includes(new URL(u).hostname)) throw new Error(`Refusing to run against a non-local host: ${u}`);
 }
 
@@ -168,12 +169,12 @@ let doctor2!: Acct & { specialty: string };
 
 async function health() {
   section('Health, headers and malformed requests');
-  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT], ['diagnostics', DIAGNOSTICS]] as const) {
+  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT], ['diagnostics', DIAGNOSTICS], ['content', CONTENT]] as const) {
     const r = await api('GET', `${url}/healthz`);
     check(`${name} /healthz is 200`, r.status === 200 && r.json?.ok === true);
     check(`${name} does not advertise its framework (no x-powered-by)`, !r.headers.get('x-powered-by'));
   }
-  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT], ['diagnostics', DIAGNOSTICS]] as const) {
+  for (const [name, url] of [['identity', IDENTITY], ['scheduling', SCHEDULING], ['billing', BILLING], ['assistant', ASSISTANT], ['diagnostics', DIAGNOSTICS], ['content', CONTENT]] as const) {
     const r = await api('GET', `${url}/readyz`);
     check(`${name} /readyz checks its database and answers 200`, r.status === 200 && r.json?.ok === true, `(${r.status})`);
   }
@@ -828,6 +829,61 @@ async function account() {
   const again = await api('POST', `${IDENTITY}/v1/auth/register`, { body: { email: d.email, password: STRONG, name: 'Someone New' } });
   check('the email address can be registered again, as a new person', again.status === 201 && again.json.user.id !== d.id, `(${again.status})`);
 }
+async function content() {
+  section('Content: home slides and notices');
+  const C = `${CONTENT}/v1/content`;
+  const slideId = randomUUID();
+  const noticeId = randomUUID();
+  const slide = { id: slideId, title: `API check ${RUN}`, subtitle: 'Made by the API check.', buttonText: 'Open labs', route: '/labs', theme: 'blue', icon: 'lab' };
+  try {
+    check('slides need a sign-in', (await api('GET', `${C}/banners`)).status === 401);
+    const mine = await api('GET', `${C}/banners`, { token: patientA.token });
+    check('a patient reads the slides', mine.status === 200 && Array.isArray(mine.json?.banners), `(${mine.status})`);
+    check('every slide shown opens a known screen or nothing', (mine.json?.banners ?? []).every((b: any) => b.route === null || String(b.route).startsWith('/')));
+    check('a patient reads the notices', (await api('GET', `${C}/notices`, { token: patientA.token })).status === 200);
+    check('a doctor reads the slides too', (await api('GET', `${C}/banners`, { token: doctor1.token })).status === 200);
+
+    for (const [name, method, path, body] of [
+      ['listing all slides', 'GET', '/admin/banners', undefined],
+      ['creating a slide', 'POST', '/admin/banners', slide],
+      ['changing a slide', 'PUT', `/admin/banners/${slideId}`, slide],
+      ['deleting a slide', 'DELETE', `/admin/banners/${slideId}`, undefined],
+      ['ordering slides', 'PUT', '/admin/banners-order', { ids: [slideId] }],
+      ['creating a notice', 'POST', '/admin/notices', { id: noticeId, title: 'x' }],
+      ['reading the admin options', 'GET', '/options', undefined],
+    ] as const) {
+      check(`a patient cannot do: ${name}`, (await api(method, C + path, { token: patientA.token, body })).status === 403);
+      check(`a doctor cannot do: ${name}`, (await api(method, C + path, { token: doctor1.token, body })).status === 403);
+    }
+
+    const bad = await api('POST', `${C}/admin/banners`, { token: admin.token, body: { ...slide, route: 'https://evil.example/login' } });
+    check('a slide cannot send people to a web address', bad.status === 400, `(${bad.status})`);
+    check('a button without an action is refused', (await api('POST', `${C}/admin/banners`, { token: admin.token, body: { ...slide, route: null } })).status === 400);
+    check('an http picture is refused', (await api('POST', `${C}/admin/banners`, { token: admin.token, body: { ...slide, imageUrl: 'http://example.com/a.png' } })).status === 400);
+
+    const made = await api('POST', `${C}/admin/banners`, { token: admin.token, body: slide });
+    check('an admin creates a slide', made.status === 201 && made.json?.id === slideId, `(${made.status})`);
+    check('repeating the same request is not a second slide', (await api('POST', `${C}/admin/banners`, { token: admin.token, body: slide })).status === 200);
+    const seen = await api('GET', `${C}/banners`, { token: patientA.token });
+    const shown = (seen.json?.banners ?? []).find((b: any) => b.id === slideId);
+    check('the patient now sees the slide, with only the public fields', !!shown && !('active' in shown) && !('updatedBy' in shown));
+
+    const hide = await api('PUT', `${C}/admin/banners/${slideId}`, { token: admin.token, body: { ...slide, active: false } });
+    check('an admin hides a slide', hide.status === 200 && hide.json?.active === false);
+    check('a hidden slide disappears for patients', !((await api('GET', `${C}/banners`, { token: patientA.token })).json?.banners ?? []).some((b: any) => b.id === slideId));
+    check('the admin still sees the hidden slide', ((await api('GET', `${C}/admin/banners`, { token: admin.token })).json?.banners ?? []).some((b: any) => b.id === slideId));
+    check('changing a slide that does not exist is a 404', (await api('PUT', `${C}/admin/banners/${randomUUID()}`, { token: admin.token, body: slide })).status === 404);
+
+    const note = await api('POST', `${C}/admin/notices`, { token: admin.token, body: { id: noticeId, title: `API check notice ${RUN}`, body: 'Made by the API check.', kind: 'important' } });
+    check('an admin publishes a notice', note.status === 201, `(${note.status})`);
+    check('the patient sees the notice', ((await api('GET', `${C}/notices`, { token: patientA.token })).json?.notices ?? []).some((n: any) => n.id === noticeId && n.kind === 'important'));
+    check('a notice kind outside the list is refused', (await api('POST', `${C}/admin/notices`, { token: admin.token, body: { id: randomUUID(), title: 'x', kind: 'spam' } })).status === 400);
+  } finally {
+    await api('DELETE', `${C}/admin/banners/${slideId}`, { token: admin.token });
+    await api('DELETE', `${C}/admin/notices/${noticeId}`, { token: admin.token });
+  }
+  check('the check cleaned up after itself', !((await api('GET', `${C}/admin/banners`, { token: admin.token })).json?.banners ?? []).some((b: any) => b.id === slideId));
+}
 async function main() {
   console.log(`API check ${RUN}  (identity ${IDENTITY}, scheduling ${SCHEDULING}, billing ${BILLING})`);
   try {
@@ -851,6 +907,7 @@ async function main() {
   await guarded('wallet', wallet);
   await guarded('assistant', assistant);
   await guarded('labs', labs);
+  await guarded('content', content);
   await guarded('tokens', tokensAreChecked);
   await guarded('identity throttle', identityThrottle); // last: it makes this machine's address look suspicious for a while
 
