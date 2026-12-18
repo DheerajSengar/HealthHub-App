@@ -37,7 +37,7 @@ void main() {
       await h.pump(tester);
       expect(navItem('Scan'), findsOneWidget);
       expect(navItem('Visits'), findsNothing);
-      expect(find.descendant(of: find.byType(NavigationBar), matching: find.byIcon(Icons.photo_camera_outlined)), findsOneWidget);
+      expect(find.descendant(of: find.byType(NavigationBar), matching: find.byIcon(Icons.photo_camera_rounded)), findsOneWidget);
       expect(tester.widgetList(find.byType(NavigationDestination)).length, 5);
 
       await openTab(tester, 'My health');

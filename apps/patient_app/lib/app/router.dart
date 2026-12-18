@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:patient_app/app/theme.dart';
 import 'package:patient_app/features/assistant/assistant_page.dart';
 import 'package:patient_app/features/auth/auth_models.dart';
 import 'package:patient_app/features/auth/forgot_password_page.dart';
@@ -140,7 +141,9 @@ class _Shell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
         body: shell,
         floatingActionButton: const AssistantBubble(), // bottom-right on every tab
-        bottomNavigationBar: NavigationBar(
+        bottomNavigationBar: _FooterFrame(
+          child: NavigationBar(
+          height: 72,
           selectedIndex: _itemOfBranch(shell.currentIndex),
           onDestinationSelected: (i) {
             if (i == _scanItem) {
@@ -158,16 +161,80 @@ class _Shell extends ConsumerWidget {
             shell.goBranch(branch, initialLocation: branch == shell.currentIndex);
           },
           destinations: [
-            const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-            const NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart), label: 'My health'),
-            const NavigationDestination(icon: Icon(Icons.photo_camera_outlined), selectedIcon: Icon(Icons.photo_camera), label: 'Scan'),
-            NavigationDestination(
-              icon: Icon(Icons.emergency_outlined, color: Theme.of(context).colorScheme.error),
-              selectedIcon: Icon(Icons.emergency, color: Theme.of(context).colorScheme.error),
-              label: 'Emergency',
-            ),
-            const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
+            const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
+            const NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart_rounded), label: 'My health'),
+            // Scan and Emergency are actions, not tabs, so they are drawn as badges: a round brand-coloured camera
+            // (like the chat bubble) and a red-tinted emergency mark.
+            NavigationDestination(icon: _FooterBadge.scan(context), label: 'Scan'),
+            NavigationDestination(icon: _FooterBadge.emergency(context), label: 'Emergency'),
+            const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person_rounded), label: 'Profile'),
           ],
         ),
+        ),
       );
+}
+
+/// The footer sits on a soft shadow with rounded top corners, so it reads as one raised bar.
+class _FooterFrame extends StatelessWidget {
+  const _FooterFrame({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    const radius = BorderRadius.vertical(top: Radius.circular(22));
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.10), blurRadius: 18, offset: const Offset(0, -4))],
+      ),
+      child: ClipRRect(borderRadius: radius, child: child),
+    );
+  }
+}
+
+/// A round icon badge for the two footer actions.
+class _FooterBadge extends StatelessWidget {
+  const _FooterBadge._({required this.icon, required this.size, required this.foreground, this.background, this.gradient, this.glow});
+
+  /// Round, brand-gradient camera with a soft glow: the same family as the chat bubble.
+  factory _FooterBadge.scan(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return _FooterBadge._(icon: Icons.photo_camera_rounded, size: 40, foreground: c.onHeader, gradient: c.headerGradient, glow: c.primary);
+  }
+
+  /// Red-tinted so it is the one thing on the bar that is never missed.
+  factory _FooterBadge.emergency(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return _FooterBadge._(icon: Icons.emergency_rounded, size: 32, foreground: c.error, background: c.errorContainer);
+  }
+
+  final IconData icon;
+  final double size;
+  final Color foreground;
+  final Color? background;
+  final Gradient? gradient;
+  final Color? glow;
+
+  /// Every footer icon slot is this tall, so all five labels line up whatever the badge size.
+  static const _slot = 32.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final badge = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: background,
+        gradient: gradient,
+        boxShadow: glow == null ? null : [BoxShadow(color: glow!.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 3))],
+      ),
+      child: Icon(icon, size: size * 0.55, color: foreground),
+    );
+    return SizedBox(
+      height: _slot,
+      // A badge taller than the slot grows upwards a little instead of pushing its label down.
+      child: OverflowBox(minHeight: size, maxHeight: size, child: Transform.translate(offset: Offset(0, size > _slot ? -3 : 0), child: Center(child: badge))),
+    );
+  }
 }
