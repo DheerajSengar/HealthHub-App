@@ -33,6 +33,7 @@ class AppNote {
     required this.at,
     this.route,
     required this.group,
+    this.showTime = true,
   });
 
   /// Stable across refreshes (`n:` plus a notice id, `a:` plus a visit id, `l:` plus an order id and `:report`, ...), so a read note stays read.
@@ -49,6 +50,9 @@ class AppNote {
 
   /// 0 needs action now, 1 is coming up, 2 is news.
   final int group;
+
+  /// False when the text already says when (a payment deadline), so the same time is not shown twice.
+  final bool showTime;
 
   bool get isUpcoming => group == 1;
 }
@@ -96,6 +100,7 @@ List<AppNote> buildNotes({
           at: a.holdExpiresAt,
           route: '/appointments',
           group: 0,
+          showTime: false,
         ),
       );
     } else if ((status == AppointmentStatus.confirmed ||
@@ -108,7 +113,7 @@ List<AppNote> buildNotes({
           kind: NoteKind.appointment,
           title: 'Upcoming visit',
           body:
-              '${a.doctorName}${a.forMember == null ? '' : ' (for ${a.forMember!.name})'} · ${formatDateTime(a.startAt)}',
+              '${a.doctorName}${a.forMember == null ? '' : ' (for ${a.forMember!.name})'}',
           at: a.startAt,
           route: '/appointments',
           group: 1,
@@ -140,7 +145,7 @@ List<AppNote> buildNotes({
           id: 'l:${o.id}:slot',
           kind: NoteKind.lab,
           title: 'Sample collection',
-          body: '${o.title} · ${formatDateTime(o.slotStart)}',
+          body: o.title,
           at: o.slotStart,
           route: '/labs/orders/${o.id}',
           group: 1,

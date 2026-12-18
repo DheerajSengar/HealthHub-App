@@ -183,6 +183,7 @@ class _UpcomingVisit extends ConsumerWidget {
     final async = ref.watch(appointmentsProvider);
 
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: async.when(

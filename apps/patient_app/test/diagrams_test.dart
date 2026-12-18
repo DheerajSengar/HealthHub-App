@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/app/theme.dart';
@@ -254,6 +255,30 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+      'the "usual" numbers are never cut off, even for the narrow blood sugar band',
+      (tester) async {
+        await show(tester, sugar(64, SugarContext.fasting));
+        final usual = tester.getRect(find.text('Usual 70 to 99'));
+        final below = tester.getRect(find.text('Below'));
+        final above = tester.getRect(find.text('Above'));
+        final whole = tester.getRect(find.byType(RangeDiagram));
+        expect(usual.left, greaterThanOrEqualTo(below.right));
+        expect(usual.right, lessThanOrEqualTo(above.left));
+        expect(usual.left, greaterThanOrEqualTo(whole.left));
+        expect(usual.right, lessThanOrEqualTo(whole.right));
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.text('Usual 70 to 99'),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+        expect(
+          usual.width,
+          greaterThan(80),
+          reason: 'drawn at a readable size, not squeezed into the band',
+        );
+      },
+    );
 
     testWidgets('fits a narrow phone with big text', (tester) async {
       await show(tester, pressure(150, 85), width: 320, scale: 1.6);

@@ -149,13 +149,15 @@ class _NoteTile extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(note.body, style: t.textTheme.bodyMedium),
                     ],
-                    const SizedBox(height: 4),
-                    Text(
-                      noteTime(note, now),
-                      style: t.textTheme.bodySmall?.copyWith(
-                        color: c.onSurfaceVariant,
+                    if (note.showTime) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        noteTime(note, now),
+                        style: t.textTheme.bodySmall?.copyWith(
+                          color: c.onSurfaceVariant,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

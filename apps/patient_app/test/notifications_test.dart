@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:patient_app/core/format.dart' show formatDateTime;
 import 'package:patient_app/core/notify.dart';
 import 'package:patient_app/core/storage/local_store.dart';
 import 'package:patient_app/features/content/content_models.dart';
@@ -495,6 +496,11 @@ void main() {
       await h.pump(tester);
       await openBell(tester);
       expect(find.text('Upcoming visit'), findsOneWidget);
+      expect(
+        find.textContaining(formatDateTime(now.add(const Duration(days: 2)))),
+        findsOneWidget,
+        reason: 'the time is shown once',
+      );
       await tester.tap(find.text('Upcoming visit'));
       await tester.pumpAndSettle();
       expect(

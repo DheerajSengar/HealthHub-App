@@ -111,30 +111,22 @@ class RangeDiagram extends StatelessWidget {
                 },
               ),
               const SizedBox(height: 6),
+              // Not tied to the width of each band: the "usual" band can be narrow (blood sugar), and its numbers must
+              // never be cut off.
               Row(
                 children: [
+                  Text('Below', style: labelStyle, maxLines: 1),
                   Expanded(
-                    flex: flex(lowShare),
-                    child: Text('Below', style: labelStyle, maxLines: 1),
-                  ),
-                  Expanded(
-                    flex: flex(1 - lowShare - highShare),
-                    child: Text(
-                      'Usual ${r.usualText}',
-                      style: labelStyle,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Usual ${r.usualText}',
+                        style: labelStyle,
+                        maxLines: 1,
+                      ),
                     ),
                   ),
-                  Expanded(
-                    flex: flex(highShare),
-                    child: Text(
-                      'Above',
-                      style: labelStyle,
-                      textAlign: TextAlign.end,
-                      maxLines: 1,
-                    ),
-                  ),
+                  Text('Above', style: labelStyle, maxLines: 1),
                 ],
               ),
             ],

@@ -272,7 +272,7 @@ class _SlideTile extends StatelessWidget {
                   children: [
                     Text(
                       slide.title,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: t.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
