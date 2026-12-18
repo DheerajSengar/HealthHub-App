@@ -79,7 +79,7 @@ async function main() {
  Billing     http://127.0.0.1:3003      (sandbox gateway: no real money)
  Assistant   http://127.0.0.1:3004      (health guide; AI answers only with ASSISTANT_AI=anthropic)
  Diagnostics http://127.0.0.1:3005      (lab tests: DEMO lab, made-up reports, pay at collection)
- Content     http://127.0.0.1:3006      (home slides and notices; sample ones in an empty database; manage as the admin below)
+ Content     http://127.0.0.1:3006      (home slides and notices; sample ones in an empty database; manage as the manager below)
 
  MongoDB (one database per service, each with its own services/<name>/.env)
    ${db('identity').padEnd(24)} Identity    users, refresh_tokens, profile_members, profile_addresses
@@ -93,6 +93,7 @@ async function main() {
  DEV logins (password for all: ${DEV_PASSWORD})
    patient@careconnect.test   dr.rao@careconnect.test
    dr.shah@careconnect.test   dr.iyer@careconnect.test   ${ADMIN_EMAIL}
+   manager@careconnect.test   (admin + patient: signs in to the app and sees Profile > Manage home content)
 
  Phone over USB:  adb reverse tcp:3001 tcp:3001 && adb reverse tcp:3002 tcp:3002 && adb reverse tcp:3003 tcp:3003 && adb reverse tcp:3004 tcp:3004 && adb reverse tcp:3005 tcp:3005 && adb reverse tcp:3006 tcp:3006
  Stop with Ctrl+C

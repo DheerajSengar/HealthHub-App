@@ -1,6 +1,8 @@
 // DEV ONLY. Creates demo accounts with a well-known password; refuses to run against anything but localhost.
 export const DEV_PASSWORD = 'DevOnly!Passw0rd';
 export const ADMIN_EMAIL = 'admin@careconnect.test';
+/** An account with BOTH roles: the patient app only lets patients in, so this is how to try Profile > Manage home content. */
+export const MANAGER_EMAIL = 'manager@careconnect.test';
 
 const IDENTITY = process.env.IDENTITY_URL ?? 'http://127.0.0.1:3002';
 const SCHEDULING = process.env.SCHEDULING_URL ?? 'http://127.0.0.1:3001';
@@ -64,9 +66,11 @@ export async function seed(): Promise<void> {
     }, token);
     if (set.status !== 200) throw new Error(`availability ${d.email}: ${set.status} ${JSON.stringify(set.json)}`);
   }
+  const mgr = await call(IDENTITY, 'POST', '/v1/admin/users', { email: MANAGER_EMAIL, password: DEV_PASSWORD, name: 'Clinic Manager', roles: ['admin', 'patient'] }, admin);
+  if (mgr.status !== 201 && mgr.status !== 409) throw new Error(`create ${MANAGER_EMAIL}: ${mgr.status} ${JSON.stringify(mgr.json)}`);
   const reg = await call(IDENTITY, 'POST', '/v1/auth/register', { email: PATIENT.email, password: DEV_PASSWORD, name: PATIENT.name });
   if (reg.status !== 201 && reg.status !== 409) throw new Error(`register patient: ${reg.status}`);
-  console.log(`[seed] ${DOCTORS.length} doctors with availability, 1 patient ready`);
+  console.log(`[seed] ${DOCTORS.length} doctors with availability, 1 patient and 1 clinic manager (admin + patient) ready`);
 }
 
 if (require.main === module) {
