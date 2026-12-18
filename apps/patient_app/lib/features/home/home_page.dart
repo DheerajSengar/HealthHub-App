@@ -269,7 +269,7 @@ class _ActionTile extends StatelessWidget {
                 child: Icon(icon, color: c.onPrimaryContainer, size: 26),
               ),
               const SizedBox(height: 8),
-              Text(label, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
+              Text(label, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11.5)),
             ]),
           ),
         ),

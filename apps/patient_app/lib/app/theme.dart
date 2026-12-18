@@ -4,6 +4,25 @@ import 'package:material_ui/material_ui.dart';
 /// Everything reads colours from the ColorScheme, so both themes stay consistent without per-screen colour code.
 const _brand = Color(0xFF0B7F75); // deep teal: calm, clinical, not a hospital blue
 
+/// The app's typeface (bundled in assets/fonts) and a compact type scale, about 12% smaller than Material's default.
+/// Only sizes are set here; weights, spacing and colours come from Material's defaults. The phone's own font-size
+/// setting still scales everything, so people who need larger text still get it.
+const fontFamily = 'Inter';
+const _textTheme = TextTheme(
+  displaySmall: TextStyle(fontSize: 28),
+  headlineMedium: TextStyle(fontSize: 22),
+  headlineSmall: TextStyle(fontSize: 19),
+  titleLarge: TextStyle(fontSize: 17),
+  titleMedium: TextStyle(fontSize: 14),
+  titleSmall: TextStyle(fontSize: 13),
+  bodyLarge: TextStyle(fontSize: 14),
+  bodyMedium: TextStyle(fontSize: 13),
+  bodySmall: TextStyle(fontSize: 11.5),
+  labelLarge: TextStyle(fontSize: 13),
+  labelMedium: TextStyle(fontSize: 11),
+  labelSmall: TextStyle(fontSize: 10.5),
+);
+
 ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(seedColor: _brand, brightness: brightness).copyWith(
@@ -21,6 +40,8 @@ ThemeData buildTheme(Brightness brightness) {
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
+    fontFamily: fontFamily,
+    textTheme: _textTheme,
     colorScheme: scheme,
     scaffoldBackgroundColor: page,
     canvasColor: page,
@@ -31,7 +52,7 @@ ThemeData buildTheme(Brightness brightness) {
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: scheme.onSurface),
+      titleTextStyle: TextStyle(fontFamily: fontFamily, fontSize: 18, fontWeight: FontWeight.w600, color: scheme.onSurface),
     ),
     cardTheme: CardThemeData(
       color: surface,
@@ -50,28 +71,28 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(64, 52),
+        minimumSize: const Size(64, 50),
         shape: radius14,
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(fontFamily: fontFamily, fontSize: 14.5, fontWeight: FontWeight.w600),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(64, 52),
+        minimumSize: const Size(64, 50),
         shape: radius14,
         side: BorderSide(color: border),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(fontFamily: fontFamily, fontSize: 14.5, fontWeight: FontWeight.w600),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(shape: radius14, textStyle: const TextStyle(fontWeight: FontWeight.w600)),
+      style: TextButton.styleFrom(shape: radius14, textStyle: const TextStyle(fontFamily: fontFamily, fontSize: 13.5, fontWeight: FontWeight.w600)),
     ),
     chipTheme: ChipThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       side: BorderSide(color: border),
       backgroundColor: surface,
       selectedColor: scheme.primaryContainer,
-      labelStyle: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w500),
+      labelStyle: TextStyle(fontFamily: fontFamily, fontSize: 13, color: scheme.onSurface, fontWeight: FontWeight.w500),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: surface,
@@ -80,7 +101,7 @@ ThemeData buildTheme(Brightness brightness) {
       height: 68,
       indicatorColor: scheme.primaryContainer,
       labelTextStyle: WidgetStateProperty.resolveWith(
-        (s) => TextStyle(fontSize: 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500),
+        (s) => TextStyle(fontFamily: fontFamily, fontSize: 11.5, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500),
       ),
     ),
     dialogTheme: DialogThemeData(
@@ -103,7 +124,7 @@ ThemeData buildTheme(Brightness brightness) {
       unselectedLabelColor: scheme.onSurfaceVariant,
       indicatorColor: scheme.primary,
       dividerColor: border,
-      labelStyle: const TextStyle(fontWeight: FontWeight.w700),
+      labelStyle: const TextStyle(fontFamily: fontFamily, fontSize: 13, fontWeight: FontWeight.w700),
     ),
   );
 }

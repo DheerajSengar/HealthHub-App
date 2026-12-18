@@ -74,7 +74,13 @@ class _AppointmentCardState extends ConsumerState<AppointmentCard> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Cancel this appointment?'),
-        content: Text('${_a.doctorName}, ${formatDateTime(_a.startAt)}'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${_a.doctorName}, ${formatDateTime(_a.startAt)}'),
+          if (_a.status == AppointmentStatus.confirmed) ...[
+            const SizedBox(height: 10),
+            const Text('You will get your money back, to your wallet if you paid from it, otherwise to your original payment method.'),
+          ],
+        ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep it')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cancel appointment')),
@@ -211,7 +217,7 @@ class AppointmentStatusChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-      child: Text(label, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600)),
+      child: Text(label, style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
     );
   }
 }

@@ -138,7 +138,7 @@ class _AddReadingSheetState extends ConsumerState<AddReadingSheet> {
                   if (_contextMissing)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
-                      child: Text('Choose when you measured', style: TextStyle(color: t.colorScheme.error, fontSize: 12)),
+                      child: Text('Choose when you measured', style: TextStyle(color: t.colorScheme.error, fontSize: 11.5)),
                     ),
                   const SizedBox(height: 16),
                 ],

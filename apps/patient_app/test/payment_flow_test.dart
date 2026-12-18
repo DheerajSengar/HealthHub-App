@@ -33,7 +33,7 @@ class EventualScheduling extends FakeSchedulingRepository {
   }
 }
 
-Future<void> pumpAppointments(WidgetTester tester, EventualScheduling scheduling, FakeBillingRepository billing) async {
+Future<void> pumpAppointments(WidgetTester tester, EventualScheduling scheduling, FakeBillingRepository billing, {FakeWalletRepository? wallet}) async {
   tester.view.physicalSize = const Size(800, 1800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -45,6 +45,7 @@ Future<void> pumpAppointments(WidgetTester tester, EventualScheduling scheduling
       tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
       schedulingRepositoryProvider.overrideWithValue(scheduling),
       billingRepositoryProvider.overrideWithValue(billing),
+      walletRepositoryProvider.overrideWithValue(wallet ?? FakeWalletRepository()),
       clockProvider.overrideWithValue(() => fixedNow),
       settlePollIntervalProvider.overrideWithValue(const Duration(milliseconds: 10)),
     ],
@@ -201,12 +202,171 @@ void main() {
       expect(billing.calls.single.simulate, 'decline');
     });
 
+    testWidgets('cancelling a PAID visit says where the money goes; cancelling an unpaid hold does not mention money', (tester) async {
+      final paid = EventualScheduling()..appointments = [makeAppointment(startAt: visitStart, status: AppointmentStatus.confirmed)];
+      await pumpAppointments(tester, paid, FakeBillingRepository());
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel this appointment?'), findsOneWidget);
+      expect(find.textContaining('get your money back'), findsOneWidget);
+      await tester.tap(find.text('Keep it'));
+      await tester.pumpAndSettle();
+
+      await pumpAppointments(tester, heldScheduling(), FakeBillingRepository());
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel this appointment?'), findsOneWidget);
+      expect(find.textContaining('money back'), findsNothing);
+    });
+
     testWidgets('a confirmed appointment shows no Pay button, only Cancel', (tester) async {
       final s = EventualScheduling()..appointments = [makeAppointment(startAt: visitStart, status: AppointmentStatus.confirmed)];
       await pumpAppointments(tester, s, FakeBillingRepository());
       expect(find.text('Confirmed'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Pay ₹500'), findsNothing);
       expect(find.text('Cancel'), findsOneWidget);
+    });
+  });
+
+  group('paying from the wallet', () {
+    final enough = ApiException(status: 402, code: 'INSUFFICIENT_BALANCE', message: 'Not enough in your wallet.');
+    final fromWallet = find.widgetWithText(FilledButton, 'Pay ₹500 from wallet');
+
+    testWidgets('with enough balance the wallet can be chosen: no card payment is made and the balance goes down', (tester) async {
+      final wallet = FakeWalletRepository(balanceMinor: 120000);
+      final billing = FakeBillingRepository(wallet: wallet);
+      await pumpAppointments(tester, heldScheduling(), billing, wallet: wallet);
+      await openSheet(tester);
+      expect(find.text('Wallet balance ₹1,200'), findsOneWidget);
+      expect(payInSheet, findsOneWidget, reason: 'online stays the default');
+
+      await tester.tap(find.text('Wallet'));
+      await tester.pump();
+      expect(fromWallet, findsOneWidget);
+      expect(find.byType(SwitchListTile), findsNothing, reason: 'the declined-test-card switch is for online payments only');
+
+      await tester.tap(fromWallet);
+      await tester.pumpAndSettle();
+      expect(billing.walletCalls, ['a1']);
+      expect(billing.calls, isEmpty);
+      expect(wallet.balance, 70000);
+      expect(find.text('Confirmed'), findsOneWidget);
+    });
+
+    testWidgets('not enough balance: the wallet cannot be chosen, the shortfall is explained, and paying goes online', (tester) async {
+      final wallet = FakeWalletRepository(balanceMinor: 20000);
+      final billing = FakeBillingRepository(wallet: wallet);
+      await pumpAppointments(tester, heldScheduling(), billing, wallet: wallet);
+      await openSheet(tester);
+      expect(find.text('Wallet balance ₹200. Not enough for this visit.'), findsOneWidget);
+
+      await tester.tap(find.text('Wallet'));
+      await tester.pump();
+      expect(fromWallet, findsNothing);
+      expect(payInSheet, findsOneWidget);
+
+      await tester.tap(payInSheet);
+      await tester.pumpAndSettle();
+      expect(billing.calls.length, 1);
+      expect(billing.walletCalls, isEmpty);
+      expect(wallet.balance, 20000);
+    });
+
+    testWidgets('a balance exactly equal to the fee is enough', (tester) async {
+      final wallet = FakeWalletRepository(balanceMinor: 50000);
+      await pumpAppointments(tester, heldScheduling(), FakeBillingRepository(wallet: wallet), wallet: wallet);
+      await openSheet(tester);
+      await tester.tap(find.text('Wallet'));
+      await tester.pump();
+      expect(fromWallet, findsOneWidget);
+    });
+
+    testWidgets('"Add money" from the payment sheet tops up, and then the wallet becomes usable', (tester) async {
+      final wallet = FakeWalletRepository(balanceMinor: 20000);
+      await pumpAppointments(tester, heldScheduling(), FakeBillingRepository(wallet: wallet), wallet: wallet);
+      await openSheet(tester);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Add money'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, '₹500'));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Add ₹500'));
+      await tester.pumpAndSettle();
+
+      expect(wallet.balance, 70000);
+      expect(find.text('Pay for your visit'), findsOneWidget, reason: 'back where they were');
+      expect(find.text('Wallet balance ₹700'), findsOneWidget);
+      await tester.tap(find.text('Wallet'));
+      await tester.pump();
+      expect(fromWallet, findsOneWidget);
+    });
+
+    testWidgets('if the balance dropped meanwhile (other device), the server refuses, the real balance is shown, nothing is charged', (tester) async {
+      final wallet = FakeWalletRepository(balanceMinor: 120000);
+      final billing = FakeBillingRepository(wallet: wallet)..outcomes.add(enough);
+      await pumpAppointments(tester, heldScheduling(), billing, wallet: wallet);
+      await openSheet(tester);
+      await tester.tap(find.text('Wallet'));
+      await tester.pump();
+
+      wallet.balance = 20000; // spent elsewhere after this sheet loaded
+      await tester.tap(fromWallet);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Not enough in your wallet.'), findsOneWidget);
+      expect(find.text('Pay for your visit'), findsOneWidget, reason: 'still open');
+      expect(find.text('Wallet balance ₹200. Not enough for this visit.'), findsOneWidget, reason: 'refreshed');
+      expect(wallet.balance, 20000);
+      expect(payInSheet, findsOneWidget, reason: 'the button now says what will really happen: pay online');
+    });
+
+    testWidgets('if the wallet cannot be loaded, only online payment is offered and it works', (tester) async {
+      final wallet = FakeWalletRepository(balanceMinor: 120000)..loadError = networkDown;
+      final billing = FakeBillingRepository(wallet: wallet);
+      await pumpAppointments(tester, heldScheduling(), billing, wallet: wallet);
+      await openSheet(tester);
+      expect(find.text('Pay online'), findsNothing);
+      expect(find.text('Wallet'), findsNothing);
+
+      await tester.tap(payInSheet);
+      await tester.pumpAndSettle();
+      expect(billing.calls.length, 1);
+      expect(find.text('Confirmed'), findsOneWidget);
+    });
+
+    testWidgets('a lost connection keeps the sheet open; trying again is safe and takes the money once', (tester) async {
+      final wallet = FakeWalletRepository(balanceMinor: 120000);
+      final billing = FakeBillingRepository(wallet: wallet)..outcomes.add(networkDown);
+      await pumpAppointments(tester, heldScheduling(), billing, wallet: wallet);
+      await openSheet(tester);
+      await tester.tap(find.text('Wallet'));
+      await tester.pump();
+
+      await tester.tap(fromWallet);
+      await tester.pumpAndSettle();
+      expect(find.textContaining("Can't reach the server"), findsOneWidget);
+      expect(find.text('Pay for your visit'), findsOneWidget);
+      expect(wallet.balance, 120000);
+
+      await tester.tap(fromWallet);
+      await tester.pumpAndSettle();
+      expect(wallet.balance, 70000);
+      expect(find.text('Confirmed'), findsOneWidget);
+    });
+
+    testWidgets('if the held time ran out, the sheet closes and says so', (tester) async {
+      final wallet = FakeWalletRepository(balanceMinor: 120000);
+      final billing = FakeBillingRepository(wallet: wallet)..outcomes.add(apiError('HOLD_EXPIRED', 409, 'Your held time has ended.'));
+      await pumpAppointments(tester, heldScheduling(), billing, wallet: wallet);
+      await openSheet(tester);
+      await tester.tap(find.text('Wallet'));
+      await tester.pump();
+
+      await tester.tap(fromWallet);
+      await tester.pumpAndSettle();
+      expect(find.text('Pay for your visit'), findsNothing);
+      expect(find.text('Your held time has ended.'), findsOneWidget);
+      expect(wallet.balance, 120000);
     });
   });
 }

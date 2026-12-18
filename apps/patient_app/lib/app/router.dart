@@ -12,6 +12,7 @@ import 'package:patient_app/features/profile/addresses_page.dart';
 import 'package:patient_app/features/profile/edit_profile_page.dart';
 import 'package:patient_app/features/profile/family_page.dart';
 import 'package:patient_app/features/profile/profile_page.dart';
+import 'package:patient_app/features/wallet/wallet_page.dart';
 import 'package:patient_app/features/scheduling/appointments_page.dart';
 import 'package:patient_app/features/scheduling/booking_page.dart';
 import 'package:patient_app/features/scheduling/doctors_page.dart';
@@ -49,6 +50,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/book/:id', builder: (_, s) => BookingPage(doctorId: s.pathParameters['id']!)),
       // Profile sub-screens are also full-screen flows above the tabs, so back returns to where they were opened from.
       GoRoute(path: '/profile/edit', builder: (_, _) => const EditProfilePage()),
+      GoRoute(path: '/profile/wallet', builder: (_, _) => const WalletPage()),
       GoRoute(path: '/profile/family', builder: (_, _) => const FamilyPage()),
       GoRoute(path: '/profile/addresses', builder: (_, _) => const AddressesPage()),
       GoRoute(path: '/profile/addresses/new', builder: (_, _) => const AddressFormPage()),
@@ -88,16 +90,23 @@ class _Splash extends StatelessWidget {
   Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
 }
 
-class _Shell extends StatelessWidget {
+const _profileBranch = 4;
+
+class _Shell extends ConsumerWidget {
   const _Shell({required this.shell});
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
         body: shell,
         bottomNavigationBar: NavigationBar(
           selectedIndex: shell.currentIndex,
-          onDestinationSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+          onDestinationSelected: (i) {
+            // The Profile tab stays alive in the background, so the balance it shows can be out of date (a refund
+            // arrives a moment after a cancellation). Coming back to it asks Billing again.
+            if (i == _profileBranch && i != shell.currentIndex) ref.invalidate(walletProvider);
+            shell.goBranch(i, initialLocation: i == shell.currentIndex);
+          },
           destinations: const [
             NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
             NavigationDestination(icon: Icon(Icons.medical_services_outlined), selectedIcon: Icon(Icons.medical_services), label: 'Doctors'),

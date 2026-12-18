@@ -21,7 +21,9 @@
         "patientId": { "type": "string" },
         "amountMinor": { "type": "integer", "description": "Minor units (paise)" },
         "currency": { "type": "string" },
-        "reason": { "type": "string", "description": "PaymentFailed only; a code such as DECLINED, never free text" }
+        "reason": { "type": "string", "description": "PaymentFailed only; a code such as DECLINED, never free text" },
+        "method": { "enum": ["online", "wallet", "free"], "description": "PaymentReceived only (added after v1 shipped, additive: consumers must ignore fields they do not know). How it was paid." },
+        "refundedTo": { "enum": ["wallet", "original"], "description": "PaymentRefunded only (additive). A wallet payment is refunded to the wallet, an online payment to the gateway." }
       }
     }
   }

@@ -12,11 +12,13 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard, AuthUser, Roles } from './auth';
 import * as repo from './repository';
+import * as wallet from './wallet';
 
 /** Maps errors to HTTP. Unknown errors become opaque 500s: no internals (and never card data) in responses. */
 @Catch()
@@ -65,5 +67,32 @@ export class PaymentsController {
       throw new BadRequestException("simulate must be 'success' or 'decline'");
     }
     return repo.pay(req.user.id, appointmentId, simulate);
+  }
+
+  /** Pays the whole amount from the person's wallet instead of a card. */
+  @Post('payments/by-appointment/:appointmentId/pay-with-wallet')
+  @Roles('patient')
+  @HttpCode(200)
+  payWithWallet(@Req() req: { user: AuthUser }, @Param('appointmentId', ParseUUIDPipe) appointmentId: string) {
+    return repo.payWithWallet(req.user.id, appointmentId);
+  }
+}
+
+@Controller('v1/wallet')
+@UseGuards(AuthGuard)
+export class WalletController {
+  /** Balance, limits and the newest history lines. Always the caller's own wallet: there is no id in the URL to tamper with. */
+  @Get()
+  @Roles('patient')
+  get(@Req() req: { user: AuthUser }, @Query('limit') limit?: string) {
+    return wallet.getWallet(req.user.id, limit === undefined ? 100 : Number(limit));
+  }
+
+  /** Adds money. The app sends the same `topupId` on every retry of one top-up, so it is only ever added once. */
+  @Post('topups')
+  @Roles('patient')
+  @HttpCode(200)
+  topUp(@Req() req: { user: AuthUser }, @Body() body: { topupId?: unknown; amountMinor?: unknown; simulate?: unknown }) {
+    return wallet.topUp(req.user.id, body);
   }
 }

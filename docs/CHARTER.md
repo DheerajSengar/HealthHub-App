@@ -128,3 +128,12 @@ NestJS (TypeScript) services, MongoDB per service (database-per-service; a stand
 - **Theme:** light by default; dark mode is an explicit user choice (icon and Profile switch), saved on the device and applied before the first frame. The phone's system dark setting is intentionally not followed.
 - **Reference-app features:** anything that needs a real lab, courier, SMS or payment partner (sample collection, live tracking, OTP login, wallet top-up) will first be built against a clearly labelled simulation behind an interface, like the sandbox payment gateway, and the README keeps the list of what is real and what is simulated.
 
+## 14. ADR-003: wallet
+- **Owner:** Billing. Money is Billing's job, so the wallet lives next to payments and uses the same provider interface for top-ups and the same lock for claiming a payment.
+- **One document per user, one atomic write per change.** The balance, the newest 200 entries and the outbox are in one `wallets` document. Each change is a single `findOneAndUpdate` with an aggregation-pipeline update that computes the new balance from the stored one, with the guards in the filter (key not already present; enough balance for a debit; room under the cap for a top-up). That gives idempotency and no overdraft without transactions. Trade-off: idempotency only covers the last 200 entries; older keys are not remembered, which is fine because keys are tied to a payment or top-up that has a short life, and a full ledger collection is the upgrade path if audit needs more.
+- **Client-chosen top-up id** (same idea as ADR-002 ids): a retry re-sends the id, the money is added once.
+- **Refund goes where the money came from** (`paidVia`), so a wallet-paid visit never turns into a card refund. A payment is `method: online | wallet | free` ("online", not "card", keeps card vocabulary out of events by design, which a test enforces).
+- **Money is not withdrawable** and balance and top-up sizes are capped, which keeps the wallet a prepaid balance rather than a stored-value account that would need extra regulation. Real top-ups need a real gateway; until then they are labelled test money in the app.
+- **Events carry ids and amounts only** (`WalletCredited`, `WalletDebited`); no names, no card data.
+- **Typography:** Inter, bundled (no runtime font download, works offline, no third-party request that would reveal the device), compact scale set once in the theme.
+

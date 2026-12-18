@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Wallet events (v1), published by Billing",
+  "description": "Same envelope as the other events. Delivery is at-least-once: consumers must be idempotent on eventId. Ids and amounts only: never names, never what was bought, never card data.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "payload"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": {
+      "enum": ["WalletCredited", "WalletDebited"],
+      "description": "WalletCredited: money was added (top-up, refund or reward). WalletDebited: money was spent on a payment. Informational: Notification turns them into inbox messages."
+    },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "payload": {
+      "type": "object",
+      "required": ["userId", "kind", "amountMinor", "balanceMinor"],
+      "properties": {
+        "userId": { "type": "string" },
+        "kind": { "enum": ["TOPUP", "PAYMENT", "REFUND", "REWARD"] },
+        "amountMinor": { "type": "integer", "minimum": 1, "description": "Always positive, in minor units (paise); the type says which way it moved" },
+        "balanceMinor": { "type": "integer", "minimum": 0, "description": "The balance after this entry" }
+      }
+    }
+  }
+}

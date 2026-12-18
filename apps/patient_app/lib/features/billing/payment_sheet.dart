@@ -5,6 +5,8 @@ import 'package:patient_app/core/api/api_exception.dart';
 import 'package:patient_app/core/format.dart';
 import 'package:patient_app/features/billing/billing_repository.dart';
 import 'package:patient_app/features/scheduling/scheduling_models.dart';
+import 'package:patient_app/features/wallet/wallet_models.dart';
+import 'package:patient_app/features/wallet/wallet_page.dart';
 import 'package:patient_app/providers.dart';
 
 enum PayResult {
@@ -38,16 +40,30 @@ class PaymentSheet extends ConsumerStatefulWidget {
   ConsumerState<PaymentSheet> createState() => _PaymentSheetState();
 }
 
+enum _Method { online, wallet }
+
 class _PaymentSheetState extends ConsumerState<PaymentSheet> {
   bool _busy = false;
   bool _declineTestCard = false; // debug builds only
+  _Method _method = _Method.online;
   String? _error;
 
   // Errors that mean "this payment is over": close the sheet and let the appointment list show the result.
   static const _finalCodes = {'PAYMENT_FAILED', 'HOLD_EXPIRED', 'NOT_PAYABLE'};
 
-  Future<void> _pay() async {
+  @override
+  void initState() {
+    super.initState();
+    refreshWalletOnOpen(ref, () => mounted); // the balance shown must not be an old copy
+  }
+
+  /// The wallet can only be used when it is known and covers the whole fee; otherwise the payment goes online.
+  bool _walletCovers(Wallet? w) => w != null && w.balanceMinor >= widget.appointment.feeMinor;
+  _Method _effectiveMethod(Wallet? w) => _method == _Method.wallet && _walletCovers(w) ? _Method.wallet : _Method.online;
+
+  Future<void> _pay(Wallet? wallet) async {
     if (_busy) return;
+    final fromWallet = _effectiveMethod(wallet) == _Method.wallet;
     setState(() {
       _busy = true;
       _error = null;
@@ -57,11 +73,14 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
         ref.read(billingRepositoryProvider),
         widget.appointment.id,
         // The sandbox gateway lets debug builds pick the test outcome. Release builds never send this.
-        simulate: kDebugMode ? (_declineTestCard ? 'decline' : 'success') : null,
+        simulate: !fromWallet && kDebugMode ? (_declineTestCard ? 'decline' : 'success') : null,
+        fromWallet: fromWallet,
       );
+      if (fromWallet) ref.invalidate(walletProvider);
       if (mounted) Navigator.pop(context, const PayOutcome(PayResult.paid));
     } on ApiException catch (e) {
       if (!mounted) return;
+      if (e.code == 'INSUFFICIENT_BALANCE') ref.invalidate(walletProvider); // the balance changed: show the real one
       if (_finalCodes.contains(e.code)) {
         Navigator.pop(context, PayOutcome(PayResult.closed, e.message));
       } else {
@@ -78,6 +97,8 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
   Widget build(BuildContext context) {
     final a = widget.appointment;
     final t = Theme.of(context);
+    final wallet = ref.watch(walletProvider).value; // not loaded (or failed): the wallet option is simply not offered
+    final method = _effectiveMethod(wallet);
     return PopScope(
       canPop: !_busy, // don't let a swipe-away hide a payment that is in flight
       child: SafeArea(
@@ -95,7 +116,40 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
               Text(formatMoney(a.feeMinor, a.currency), style: t.textTheme.headlineMedium),
               const SizedBox(height: 4),
               Text('Your slot is held until ${formatTime(a.holdExpiresAt)}.', style: t.textTheme.bodySmall),
-              if (kDebugMode) ...[
+              if (wallet != null) ...[
+                const SizedBox(height: 16),
+                SegmentedButton<_Method>(
+                  showSelectedIcon: false,
+                  segments: [
+                    const ButtonSegment(value: _Method.online, label: Text('Pay online'), icon: Icon(Icons.credit_card)),
+                    ButtonSegment(
+                      value: _Method.wallet,
+                      label: const Text('Wallet'),
+                      icon: const Icon(Icons.account_balance_wallet_outlined),
+                      enabled: _walletCovers(wallet),
+                    ),
+                  ],
+                  selected: {method},
+                  onSelectionChanged: _busy ? null : (s) => setState(() => _method = s.first),
+                ),
+                const SizedBox(height: 6),
+                Row(children: [
+                  Expanded(
+                    child: Text(
+                      _walletCovers(wallet)
+                          ? 'Wallet balance ${formatMoney(wallet.balanceMinor, wallet.currency)}'
+                          : 'Wallet balance ${formatMoney(wallet.balanceMinor, wallet.currency)}. Not enough for this visit.',
+                      style: t.textTheme.bodySmall,
+                    ),
+                  ),
+                  if (!_walletCovers(wallet) && wallet.canTopUp && wallet.roomMinor > 0)
+                    TextButton(
+                      onPressed: _busy ? null : () => showAddMoneySheet(context, wallet),
+                      child: const Text('Add money'),
+                    ),
+                ]),
+              ],
+              if (kDebugMode && method == _Method.online) ...[
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -111,10 +165,12 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
               ],
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: _busy ? null : _pay,
+                onPressed: _busy ? null : () => _pay(wallet),
                 child: _busy
                     ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Text('Pay ${formatMoney(a.feeMinor, a.currency)}'),
+                    : Text(method == _Method.wallet
+                        ? 'Pay ${formatMoney(a.feeMinor, a.currency)} from wallet'
+                        : 'Pay ${formatMoney(a.feeMinor, a.currency)}'),
               ),
             ],
           ),

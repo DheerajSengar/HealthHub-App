@@ -174,7 +174,7 @@ class FlagChip extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, size: 14, color: fg),
         const SizedBox(width: 4),
-        Text(label, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600)),
+        Text(label, style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
       ]),
     );
   }

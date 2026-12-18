@@ -4,10 +4,10 @@ import { Module } from '@nestjs/common';
 import { createBusFromEnv } from '@careconnect/eventbus';
 import { BILLING_EVENT_TYPES, handleAppointmentEvent } from './events';
 import { config, connectDb, startOutboxRelay } from './infra';
-import { PaymentErrorFilter, PaymentsController } from './payments.controller';
+import { PaymentErrorFilter, PaymentsController, WalletController } from './payments.controller';
 import { sandboxEnabled } from './provider';
 
-@Module({ controllers: [PaymentsController] })
+@Module({ controllers: [PaymentsController, WalletController] })
 class AppModule {}
 
 async function bootstrap() {

@@ -23,6 +23,7 @@ class Payment {
     required this.currency,
     required this.attempts,
     required this.maxAttempts,
+    this.method,
   });
 
   factory Payment.fromJson(Map<String, dynamic> j) => Payment(
@@ -33,6 +34,7 @@ class Payment {
         currency: j['currency'] as String,
         attempts: j['attempts'] as int,
         maxAttempts: j['maxAttempts'] as int,
+        method: j['method'] as String?,
       );
 
   final String id;
@@ -42,4 +44,7 @@ class Payment {
   final String currency;
   final int attempts;
   final int maxAttempts;
+
+  /// 'online' | 'wallet' | 'free', or null while unpaid.
+  final String? method;
 }

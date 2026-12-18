@@ -42,6 +42,7 @@ class Shell {
         authRepositoryProvider.overrideWithValue(auth),
         schedulingRepositoryProvider.overrideWithValue(scheduling),
         billingRepositoryProvider.overrideWithValue(FakeBillingRepository()),
+        walletRepositoryProvider.overrideWithValue(FakeWalletRepository()),
         profileRepositoryProvider.overrideWithValue(FakeProfileRepository()),
         healthRepositoryProvider.overrideWithValue(health),
         clockProvider.overrideWithValue(() => fixedNow),

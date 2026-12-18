@@ -13,6 +13,8 @@ import 'package:patient_app/features/profile/profile_models.dart';
 import 'package:patient_app/features/profile/profile_repository.dart';
 import 'package:patient_app/features/scheduling/scheduling_models.dart';
 import 'package:patient_app/features/scheduling/scheduling_repository.dart';
+import 'package:patient_app/features/wallet/wallet_models.dart';
+import 'package:patient_app/features/wallet/wallet_repository.dart';
 
 // Every dependency is a provider so tests can swap in fakes (override these in a ProviderScope).
 
@@ -66,6 +68,14 @@ final membersProvider = FutureProvider.autoDispose<List<Member>>((ref) {
 final addressesProvider = FutureProvider.autoDispose<List<Address>>((ref) {
   ref.watch(authProvider.select((s) => s.user?.id));
   return ref.watch(profileRepositoryProvider).addresses();
+});
+
+final walletRepositoryProvider = Provider<WalletRepository>((ref) => HttpWalletRepository(ref.watch(apiProvider)));
+
+/// The signed-in person's wallet. Refetches when a different person signs in.
+final walletProvider = FutureProvider.autoDispose<Wallet>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(walletRepositoryProvider).wallet();
 });
 
 final localStoreProvider = Provider<LocalStore>((ref) => SecureLocalStore());

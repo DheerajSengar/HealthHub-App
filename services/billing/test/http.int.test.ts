@@ -40,9 +40,9 @@ before(async () => {
 
   const { NestFactory } = await import('@nestjs/core');
   const { Module } = await import('@nestjs/common');
-  const { PaymentsController, PaymentErrorFilter } = await import('../src/payments.controller');
+  const { PaymentsController, WalletController, PaymentErrorFilter } = await import('../src/payments.controller');
   class TestModule {}
-  Module({ controllers: [PaymentsController] })(TestModule);
+  Module({ controllers: [PaymentsController, WalletController] })(TestModule);
   app = await NestFactory.create(TestModule, { logger: ['error'] });
   app.useGlobalFilters(new PaymentErrorFilter());
   await app.listen(0);
@@ -105,7 +105,8 @@ test('a patient pays their own appointment; the response has no internals', asyn
   assert.equal(res.status, 200);
   const paid = await res.json();
   assert.equal(paid.status, 'SUCCEEDED');
-  assert.deepEqual(Object.keys(paid).sort(), ['amountMinor', 'appointmentId', 'attempts', 'currency', 'expiresAt', 'id', 'maxAttempts', 'status']);
+  assert.deepEqual(Object.keys(paid).sort(), ['amountMinor', 'appointmentId', 'attempts', 'currency', 'expiresAt', 'id', 'maxAttempts', 'method', 'status']);
+  assert.equal(paid.method, 'online');
 });
 
 test("another patient gets 404 for someone else's payment and cannot pay it", async () => {
@@ -146,6 +147,111 @@ test('payments/mine lists only my payments', async () => {
   const t = await signWith('pat-lister', ['patient']);
   const { payments } = await (await call('GET', '/v1/payments/mine', t)).json();
   assert.equal(payments.length, 2);
+});
+
+// ------------------------------------------------------------------ wallet
+
+test('the wallet endpoints need a patient token', async () => {
+  assert.equal((await call('GET', '/v1/wallet')).status, 401);
+  assert.equal((await call('POST', '/v1/wallet/topups', undefined, {})).status, 401);
+  const forged = await signWith('w-1', ['patient'], forgedKey);
+  assert.equal((await call('GET', '/v1/wallet', forged)).status, 401);
+  const doctor = await signWith('doc-1', ['doctor']);
+  assert.equal((await call('GET', '/v1/wallet', doctor)).status, 403);
+  assert.equal((await call('POST', '/v1/wallet/topups', doctor, {})).status, 403);
+  assert.equal((await call('POST', `/v1/payments/by-appointment/${randomUUID()}/pay-with-wallet`, doctor, {})).status, 403);
+});
+
+test('a new patient has an empty wallet that says what the limits are and that it is test money', async () => {
+  const t = await signWith('w-new', ['patient']);
+  const res = await call('GET', '/v1/wallet', t);
+  assert.equal(res.status, 200);
+  const w = await res.json();
+  assert.equal(w.balanceMinor, 0);
+  assert.deepEqual(w.entries, []);
+  assert.equal(w.sandbox, true);
+  assert.equal(w.canTopUp, true);
+  assert.deepEqual(w.limits, { minTopupMinor: 10000, maxTopupMinor: 500000, maxBalanceMinor: 1000000 });
+});
+
+test('adding money over HTTP: shows up in the wallet, and repeating the same topupId does not add it twice', async () => {
+  const t = await signWith('w-topup', ['patient']);
+  const topupId = randomUUID();
+  const first = await call('POST', '/v1/wallet/topups', t, { topupId, amountMinor: 50000 });
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).balanceMinor, 50000);
+  const retry = await call('POST', '/v1/wallet/topups', t, { topupId, amountMinor: 50000 });
+  assert.equal(retry.status, 200);
+  const body = await retry.json();
+  assert.equal(body.balanceMinor, 50000);
+  assert.equal(body.entries.length, 1);
+  assert.equal(body.entries[0].kind, 'TOPUP');
+  assert.deepEqual(Object.keys(body.entries[0]).sort(), ['amountMinor', 'at', 'balanceAfterMinor', 'id', 'kind']);
+});
+
+test('top-up errors: bad amount, bad id and decline each get a stable code', async () => {
+  const t = await signWith('w-errors', ['patient']);
+  const post = (body: unknown) => call('POST', '/v1/wallet/topups', t, body);
+  let res = await post({ topupId: randomUUID(), amountMinor: 100 });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).code, 'BELOW_MINIMUM');
+  res = await post({ topupId: randomUUID(), amountMinor: 'lots' });
+  assert.equal((await res.json()).code, 'INVALID_AMOUNT');
+  res = await post({ topupId: 'nope', amountMinor: 50000 });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).code, 'VALIDATION');
+  res = await post({ topupId: randomUUID(), amountMinor: 50000, simulate: 'decline' });
+  assert.equal(res.status, 402);
+  assert.equal((await res.json()).code, 'PAYMENT_DECLINED');
+  res = await post(undefined);
+  assert.equal(res.status, 400);
+  assert.equal((await (await call('GET', '/v1/wallet', t)).json()).balanceMinor, 0, 'nothing was added by any of them');
+});
+
+test("one patient's wallet is never visible to another", async () => {
+  const a = await signWith('w-a', ['patient']);
+  const b = await signWith('w-b', ['patient']);
+  await call('POST', '/v1/wallet/topups', a, { topupId: randomUUID(), amountMinor: 50000 });
+  assert.equal((await (await call('GET', '/v1/wallet', a)).json()).balanceMinor, 50000);
+  const other = await (await call('GET', '/v1/wallet', b)).json();
+  assert.equal(other.balanceMinor, 0);
+  assert.deepEqual(other.entries, []);
+});
+
+test('the history limit parameter works and garbage is ignored', async () => {
+  const t = await signWith('w-limit', ['patient']);
+  for (let i = 0; i < 3; i++) await call('POST', '/v1/wallet/topups', t, { topupId: randomUUID(), amountMinor: 10000 });
+  assert.equal((await (await call('GET', '/v1/wallet?limit=2', t)).json()).entries.length, 2);
+  assert.equal((await (await call('GET', '/v1/wallet?limit=abc', t)).json()).entries.length, 3);
+  assert.equal((await (await call('GET', '/v1/wallet?limit=-5', t)).json()).entries.length, 1, 'never zero or negative');
+});
+
+test('paying from the wallet over HTTP: 402 with the shortfall, then success after adding money', async () => {
+  const t = await signWith('w-pay', ['patient']);
+  const id = await held('w-pay', 80000);
+  let res = await call('POST', `/v1/payments/by-appointment/${id}/pay-with-wallet`, t, {});
+  assert.equal(res.status, 402);
+  let body = await res.json();
+  assert.equal(body.code, 'INSUFFICIENT_BALANCE');
+  assert.equal(body.balanceMinor, 0);
+  assert.equal(body.shortfallMinor, 80000);
+
+  await call('POST', '/v1/wallet/topups', t, { topupId: randomUUID(), amountMinor: 100000 });
+  res = await call('POST', `/v1/payments/by-appointment/${id}/pay-with-wallet`, t, {});
+  assert.equal(res.status, 200);
+  body = await res.json();
+  assert.equal(body.status, 'SUCCEEDED');
+  assert.equal(body.method, 'wallet');
+  assert.equal((await (await call('GET', '/v1/wallet', t)).json()).balanceMinor, 20000);
+});
+
+test("paying from the wallet: someone else's appointment is 404 and a malformed id is 400", async () => {
+  const id = await held('w-owner', 80000);
+  const other = await signWith('w-intruder', ['patient']);
+  await call('POST', '/v1/wallet/topups', other, { topupId: randomUUID(), amountMinor: 100000 });
+  assert.equal((await call('POST', `/v1/payments/by-appointment/${id}/pay-with-wallet`, other, {})).status, 404);
+  assert.equal((await call('POST', '/v1/payments/by-appointment/not-a-uuid/pay-with-wallet', other, {})).status, 400);
+  assert.equal((await (await call('GET', '/v1/wallet', other)).json()).balanceMinor, 100000, 'untouched');
 });
 
 test('production without a gateway: 501, nothing charged, and unknown errors never leak internals', async () => {

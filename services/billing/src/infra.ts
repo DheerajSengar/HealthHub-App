@@ -2,6 +2,7 @@ import { Collection, Db, MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import type { Envelope, EventBus } from '@careconnect/eventbus';
 import { PaymentStatus } from './domain/payment';
+import type { EntryKind } from './domain/wallet';
 
 export const config = {
   port: Number(process.env.PORT ?? 3003),
@@ -40,10 +41,39 @@ export interface PaymentDoc {
   chargeLockUntil: Date | null; // blocks two simultaneous charges for the same payment
   expiresAt: Date; // when the slot hold ends
   providerRef?: string;
+  /** How it was paid. A refund goes back the same way: online payments to the gateway, wallet payments to the wallet. */
+  paidVia?: 'online' | 'wallet' | 'free';
   refundRef?: string;
   paidAt?: Date;
   refundedAt?: Date;
   attemptLog: AttemptLogEntry[];
+  createdAt: Date;
+  updatedAt: Date;
+  pendingEvents: PendingEvent[];
+  hasPending: boolean;
+  relayLockUntil: Date | null;
+}
+
+/** One line of wallet history. `key` makes an entry idempotent: the same key is never applied twice. */
+export interface WalletEntryDoc {
+  key: string;
+  kind: EntryKind;
+  deltaMinor: number; // + credit, - debit
+  balanceAfterMinor: number;
+  at: Date;
+  ref?: Record<string, string>; // ids only (appointmentId, paymentId, providerRef)
+}
+
+/**
+ * One wallet per person (_id = user id). The balance, the newest entries and the events to publish all live in this
+ * one document, so a single atomic update changes all three together: money can never move without its history line
+ * and its event, and (with no transactions available) there is nothing to get out of step.
+ */
+export interface WalletDoc {
+  _id: string;
+  currency: string;
+  balanceMinor: number;
+  entries: WalletEntryDoc[]; // oldest first, capped at HISTORY_LIMIT
   createdAt: Date;
   updatedAt: Date;
   pendingEvents: PendingEvent[];
@@ -56,6 +86,7 @@ let db: Db;
 
 export const col = {
   payments: () => db.collection('payments') as unknown as Collection<PaymentDoc>,
+  wallets: () => db.collection('wallets') as unknown as Collection<WalletDoc>,
 };
 
 export async function connectDb(): Promise<void> {
@@ -69,6 +100,7 @@ export async function ensureIndexes(): Promise<void> {
   await col.payments().createIndex({ appointmentId: 1 }, { unique: true, name: 'one_payment_per_appointment' });
   await col.payments().createIndex({ patientId: 1, createdAt: -1 });
   await col.payments().createIndex({ updatedAt: 1 }, { partialFilterExpression: { hasPending: true }, name: 'pending_events' });
+  await col.wallets().createIndex({ updatedAt: 1 }, { partialFilterExpression: { hasPending: true }, name: 'pending_events' });
 }
 
 export const newEvent = (type: string, payload: Record<string, unknown>): PendingEvent => ({
@@ -78,14 +110,22 @@ export const newEvent = (type: string, payload: Record<string, unknown>): Pendin
   occurredAt: new Date(),
 });
 
-/** Publishes pending events one payment at a time (keeps per-payment order); claims with a lease. Returns events published. */
-export async function relayOnce(publish: (e: Envelope) => Promise<void>, maxDocs = 50): Promise<number> {
+interface Outboxed {
+  _id: string;
+  pendingEvents: PendingEvent[];
+  hasPending: boolean;
+  relayLockUntil: Date | null;
+  updatedAt: Date;
+}
+
+/** Publishes pending events one document at a time (keeps per-document order); claims with a lease. Returns events published. */
+async function relayCollection<T extends Outboxed>(c: Collection<T>, publish: (e: Envelope) => Promise<void>, maxDocs: number): Promise<number> {
   let published = 0;
   for (let i = 0; i < maxDocs; i++) {
     const now = new Date();
-    const doc = await col.payments().findOneAndUpdate(
-      { hasPending: true, $or: [{ relayLockUntil: null }, { relayLockUntil: { $lt: now } }] },
-      { $set: { relayLockUntil: new Date(now.getTime() + 30_000) } },
+    const doc = await c.findOneAndUpdate(
+      { hasPending: true, $or: [{ relayLockUntil: null }, { relayLockUntil: { $lt: now } }] } as never,
+      { $set: { relayLockUntil: new Date(now.getTime() + 30_000) } } as never,
       { sort: { updatedAt: 1 }, returnDocument: 'after', projection: { pendingEvents: 1 } },
     );
     if (!doc) break;
@@ -98,14 +138,19 @@ export async function relayOnce(publish: (e: Envelope) => Promise<void>, maxDocs
         published++;
       }
     } finally {
-      await col.payments().updateOne(
-        { _id: doc._id },
-        { $pull: { pendingEvents: { eventId: { $in: done } } }, $set: { relayLockUntil: null } },
+      await c.updateOne(
+        { _id: doc._id } as never,
+        { $pull: { pendingEvents: { eventId: { $in: done } } }, $set: { relayLockUntil: null } } as never,
       );
-      await col.payments().updateOne({ _id: doc._id, pendingEvents: { $size: 0 } }, { $set: { hasPending: false } });
+      await c.updateOne({ _id: doc._id, pendingEvents: { $size: 0 } } as never, { $set: { hasPending: false } } as never);
     }
   }
   return published;
+}
+
+/** One relay pass over payments and wallets. Returns the number of events published. */
+export async function relayOnce(publish: (e: Envelope) => Promise<void>, maxDocs = 50): Promise<number> {
+  return (await relayCollection(col.payments(), publish, maxDocs)) + (await relayCollection(col.wallets(), publish, maxDocs));
 }
 
 export function startOutboxRelay(bus: EventBus, intervalMs = 1000): () => void {

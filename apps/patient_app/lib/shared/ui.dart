@@ -198,7 +198,7 @@ class Pill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(color: c.primaryContainer, borderRadius: BorderRadius.circular(8)),
-      child: Text(text, style: TextStyle(color: c.onPrimaryContainer, fontSize: 12, fontWeight: FontWeight.w700)),
+      child: Text(text, style: TextStyle(color: c.onPrimaryContainer, fontSize: 11, fontWeight: FontWeight.w700)),
     );
   }
 }

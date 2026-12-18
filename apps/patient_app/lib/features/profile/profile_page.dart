@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/app/theme.dart';
 import 'package:patient_app/app/theme_mode.dart';
 import 'package:patient_app/core/config.dart';
+import 'package:patient_app/core/format.dart';
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/theme_toggle.dart';
 import 'package:patient_app/shared/ui.dart';
@@ -19,6 +20,7 @@ class ProfilePage extends ConsumerWidget {
     final c = t.colorScheme;
     final members = ref.watch(membersProvider).value?.length;
     final addresses = ref.watch(addressesProvider).value?.length;
+    final wallet = ref.watch(walletProvider).value;
     final dark = ref.watch(themeModeProvider) == ThemeMode.dark;
 
     return Scaffold(
@@ -43,7 +45,7 @@ class ProfilePage extends ConsumerWidget {
                       backgroundColor: c.onHeader.withValues(alpha: 0.2),
                       child: Text(
                         (user?.name.isNotEmpty ?? false) ? user!.name[0].toUpperCase() : '?',
-                        style: TextStyle(color: c.onHeader, fontSize: 26, fontWeight: FontWeight.w700),
+                        style: TextStyle(color: c.onHeader, fontSize: 22, fontWeight: FontWeight.w700),
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -75,6 +77,12 @@ class ProfilePage extends ConsumerWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Your information', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),
+              InfoCard(
+                icon: Icons.account_balance_wallet_outlined,
+                title: 'Wallet',
+                subtitle: wallet == null ? 'Pay for visits and tests' : '${formatMoney(wallet.balanceMinor, wallet.currency)} available',
+                onTap: () => context.push('/profile/wallet'),
+              ),
               InfoCard(
                 icon: Icons.family_restroom_outlined,
                 title: 'Family members',

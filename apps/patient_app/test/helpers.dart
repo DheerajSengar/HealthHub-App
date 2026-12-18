@@ -12,6 +12,8 @@ import 'package:patient_app/features/profile/profile_models.dart';
 import 'package:patient_app/features/profile/profile_repository.dart';
 import 'package:patient_app/features/scheduling/scheduling_models.dart';
 import 'package:patient_app/features/scheduling/scheduling_repository.dart';
+import 'package:patient_app/features/wallet/wallet_models.dart';
+import 'package:patient_app/features/wallet/wallet_repository.dart';
 
 /// Dio adapter driven by a closure, recording every request it sees.
 class FakeAdapter implements HttpClientAdapter {
@@ -131,6 +133,13 @@ Appointment makeAppointment({
 const networkDown = ApiException(code: 'NETWORK', message: "Can't reach the server.");
 
 class FakeBillingRepository implements BillingRepository {
+  FakeBillingRepository({this.wallet, this.feeMinor = 50000});
+
+  /// When given, paying from the wallet takes [feeMinor] out of it, like the real server.
+  final FakeWalletRepository? wallet;
+  final int feeMinor;
+  final walletCalls = <String>[];
+
   final calls = <({String appointmentId, String? simulate})>[];
 
   /// Outcomes for successive pay() calls: null = success, otherwise the error to throw.
@@ -153,7 +162,84 @@ class FakeBillingRepository implements BillingRepository {
       currency: 'INR',
       attempts: calls.length,
       maxAttempts: 3,
+      method: 'online',
     );
+  }
+
+  @override
+  Future<Payment> payWithWallet(String appointmentId) async {
+    walletCalls.add(appointmentId);
+    final outcome = outcomes.isEmpty ? null : outcomes.removeAt(0);
+    if (outcome != null) throw outcome;
+    wallet?.spend(feeMinor);
+    onPaid?.call(appointmentId);
+    return Payment(
+      id: 'p1',
+      appointmentId: appointmentId,
+      status: PaymentStatus.succeeded,
+      amountMinor: feeMinor,
+      currency: 'INR',
+      attempts: 0,
+      maxAttempts: 3,
+      method: 'wallet',
+    );
+  }
+}
+
+/// In-memory stand-in for Billing's wallet endpoints, with the same idempotency (one top-up id = one credit).
+class FakeWalletRepository implements WalletRepository {
+  FakeWalletRepository({int balanceMinor = 0, this.sandbox = true, this.canTopUp = true, List<WalletEntry>? entries})
+      : balance = balanceMinor,
+        history = [...?entries];
+
+  int balance;
+  final bool sandbox;
+  final bool canTopUp;
+
+  /// Newest first.
+  final List<WalletEntry> history;
+  final topUps = <({String topupId, int amountMinor, String? simulate})>[];
+  final _seen = <String>{};
+
+  /// Outcomes for successive top-ups: null = succeed, otherwise throw it.
+  final failNext = <Object?>[];
+  Object? loadError; // thrown by every read while set
+  var loads = 0;
+
+  void spend(int minor) {
+    balance -= minor;
+    history.insert(0, WalletEntry(id: 'spend${history.length}', kind: WalletEntryKind.payment, amountMinor: -minor, balanceAfterMinor: balance, at: DateTime.utc(2030, 1, 10, 10)));
+  }
+
+  Wallet _build() => Wallet(
+        balanceMinor: balance,
+        currency: 'INR',
+        sandbox: sandbox,
+        canTopUp: canTopUp,
+        minTopupMinor: 10000,
+        maxTopupMinor: 500000,
+        maxBalanceMinor: 1000000,
+        entries: [...history],
+      );
+
+  @override
+  Future<Wallet> wallet() async {
+    loads++;
+    if (loadError != null) throw loadError!;
+    return _build();
+  }
+
+  @override
+  Future<Wallet> topUp({required String topupId, required int amountMinor, String? simulate}) async {
+    topUps.add((topupId: topupId, amountMinor: amountMinor, simulate: simulate));
+    final o = failNext.isEmpty ? null : failNext.removeAt(0);
+    if (o != null) throw o;
+    if (simulate == 'decline') throw apiError('PAYMENT_DECLINED', 402, 'Payment declined. No money was added.');
+    if (_seen.add(topupId)) {
+      balance += amountMinor;
+      history.insert(0, WalletEntry(id: 'topup:$topupId', kind: WalletEntryKind.topup, amountMinor: amountMinor, balanceAfterMinor: balance, at: DateTime.utc(2030, 1, 10, 10)));
+    }
+    return _build();
   }
 }
 

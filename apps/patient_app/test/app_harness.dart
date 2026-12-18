@@ -15,16 +15,20 @@ final visit = fixedNow.add(const Duration(days: 2));
 
 /// The real App (router, theme, every screen) wired to in-memory fakes, signed in as the patient "Asha".
 class Harness {
-  Harness({FakeProfileRepository? profile, ThemeMode theme = ThemeMode.light})
+  Harness({FakeProfileRepository? profile, FakeWalletRepository? wallet, ThemeMode theme = ThemeMode.light})
       : profile = profile ?? FakeProfileRepository(),
-        initialTheme = theme;
+        wallet = wallet ?? FakeWalletRepository(),
+        initialTheme = theme {
+    billing = FakeBillingRepository(wallet: this.wallet);
+  }
 
   final FakeProfileRepository profile;
+  final FakeWalletRepository wallet;
   final ThemeMode initialTheme;
   final store = MemoryLocalStore();
   final auth = FakeAuthRepository()..restored = patientUser;
   final scheduling = FakeSchedulingRepository();
-  final billing = FakeBillingRepository();
+  late final FakeBillingRepository billing;
 
   Future<void> pump(WidgetTester tester) async {
     tester.view.physicalSize = const Size(800, 2200);
@@ -38,6 +42,7 @@ class Harness {
         authRepositoryProvider.overrideWithValue(auth),
         schedulingRepositoryProvider.overrideWithValue(scheduling),
         billingRepositoryProvider.overrideWithValue(billing),
+        walletRepositoryProvider.overrideWithValue(wallet),
         profileRepositoryProvider.overrideWithValue(profile),
         healthRepositoryProvider.overrideWithValue(LocalHealthRepository(MemoryLocalStore(), 'u1')),
         localStoreProvider.overrideWithValue(store),

@@ -1,25 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { Envelope, NonRetryableError } from '@careconnect/eventbus';
 import { MAX_ATTEMPTS, PaymentStatus, checkPayable, onAppointmentClosed } from './domain/payment';
+import { PaymentError } from './errors';
 import { PaymentDoc, col, newEvent } from './infra';
 import { getProvider } from './provider';
+import { creditRefund, releaseDebit, debitForPayment } from './wallet';
 
-/** Carries an HTTP status and a stable machine-readable code (the app switches on `code`, never on the message). */
-export class PaymentError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly details: Record<string, unknown> = {},
-  ) {
-    super(message);
-  }
-}
+export { PaymentError };
 
 export interface Payment {
   id: string;
   appointmentId: string;
   status: PaymentStatus;
+  /** How it was paid (null until it is paid). */
+  method: 'online' | 'wallet' | 'free' | null;
   amountMinor: number;
   currency: string;
   attempts: number;
@@ -31,6 +25,8 @@ const toPayment = (d: PaymentDoc): Payment => ({
   id: d._id,
   appointmentId: d.appointmentId,
   status: d.status,
+  // Payments made before wallets existed carry no `paidVia`: a provider reference means online, 'free' means free.
+  method: d.paidVia ?? (d.providerRef === 'free' ? 'free' : d.providerRef ? 'online' : null),
   amountMinor: d.amountMinor,
   currency: d.currency,
   attempts: d.attempts,
@@ -91,8 +87,9 @@ export async function onAppointmentHeld(evt: Envelope): Promise<void> {
   if (free) {
     // Nothing to charge: the appointment can be confirmed straight away.
     doc.providerRef = 'free';
+    doc.paidVia = 'free';
     doc.paidAt = now;
-    doc.pendingEvents = [newEvent('PaymentReceived', eventPayload(doc))];
+    doc.pendingEvents = [newEvent('PaymentReceived', eventPayload(doc, { method: 'free' }))];
     doc.hasPending = true;
   }
   const { appointmentId: _key, ...rest } = doc;
@@ -147,7 +144,11 @@ export async function onAppointmentClosedEvent(evt: Envelope): Promise<void> {
     if (action === 'NONE') return;
     if (action === 'VOID') {
       const r = await col.payments().updateOne({ _id: cur._id, status: 'PENDING' }, { $set: { status: 'VOID', updatedAt: new Date() } });
-      if (r.modifiedCount === 1) return;
+      if (r.modifiedCount === 1) {
+        // A wallet payment that crashed after taking the money but before being marked paid would otherwise keep it.
+        await releaseDebit(cur.patientId, cur._id);
+        return;
+      }
       continue; // it changed under us (probably just paid): look again
     }
     await refund(cur);
@@ -155,17 +156,29 @@ export async function onAppointmentClosedEvent(evt: Envelope): Promise<void> {
   }
 }
 
-/** Full refund of a SUCCEEDED payment. Idempotent: the provider dedupes on the key and the status update is conditional. */
+/**
+ * Full refund of a SUCCEEDED payment, back the way it came: a wallet payment returns to the wallet, anything else goes
+ * through the gateway. Idempotent: the wallet credit and the gateway both dedupe on a key and the status update is conditional.
+ */
 async function refund(cur: PaymentDoc): Promise<void> {
-  const provider = getProvider();
-  if (!provider) throw new Error('no payment provider configured: cannot refund'); // retried by the bus
-  const { refundRef } = await provider.refund(cur.providerRef ?? '', cur.amountMinor, `refund:${cur._id}`);
+  let refundRef: string;
+  let refundedTo: 'wallet' | 'original';
+  if (cur.paidVia === 'wallet') {
+    await creditRefund(cur.patientId, cur);
+    refundRef = `wallet_refund_${cur._id}`;
+    refundedTo = 'wallet';
+  } else {
+    const provider = getProvider();
+    if (!provider) throw new Error('no payment provider configured: cannot refund'); // retried by the bus
+    ({ refundRef } = await provider.refund(cur.providerRef ?? '', cur.amountMinor, `refund:${cur._id}`));
+    refundedTo = 'original';
+  }
   const now = new Date();
   await col.payments().updateOne(
     { _id: cur._id, status: 'SUCCEEDED' },
     {
       $set: { status: 'REFUNDED', refundRef, refundedAt: now, updatedAt: now, hasPending: true },
-      $push: { pendingEvents: newEvent('PaymentRefunded', eventPayload(cur)) },
+      $push: { pendingEvents: newEvent('PaymentRefunded', eventPayload(cur, { refundedTo })) },
     },
   );
 }
@@ -240,8 +253,8 @@ export async function pay(patientId: string, appointmentId: string, simulate?: '
     const done = await col.payments().findOneAndUpdate(
       { _id: claimed._id, status: 'PENDING' },
       {
-        $set: { status: 'SUCCEEDED', providerRef: result.providerRef, paidAt: at, chargeLockUntil: null, updatedAt: at, hasPending: true },
-        $push: { attemptLog: { at, outcome: 'success' }, pendingEvents: newEvent('PaymentReceived', eventPayload(claimed)) },
+        $set: { status: 'SUCCEEDED', providerRef: result.providerRef, paidVia: 'online', paidAt: at, chargeLockUntil: null, updatedAt: at, hasPending: true },
+        $push: { attemptLog: { at, outcome: 'success' }, pendingEvents: newEvent('PaymentReceived', eventPayload(claimed, { method: 'online' })) },
       },
       { returnDocument: 'after' },
     );
@@ -270,4 +283,70 @@ export async function pay(patientId: string, appointmentId: string, simulate?: '
     },
   );
   throw new PaymentError(402, 'PAYMENT_FAILED', 'Payment failed. The held time has been released.', { attemptsLeft: 0 });
+}
+
+/**
+ * Pays the whole amount from the person's wallet. Same guarantees as a card payment:
+ *  - safe to call twice (an already-paid payment returns as-is; two simultaneous calls cannot both take the money)
+ *  - never overdraws: not enough money is a plain 402 that changes nothing and does not use up a card attempt
+ *  - if the hold ends while paying, or this call crashes after taking the money, the money is put back
+ *    (here, or by the AppointmentExpired/Cancelled handler, which releases a debit that never completed)
+ */
+export async function payWithWallet(patientId: string, appointmentId: string): Promise<Payment> {
+  const cur = await col.payments().findOne({ appointmentId, patientId });
+  if (!cur) throw new PaymentError(404, 'PAYMENT_NOT_READY', 'Payment is being prepared. Try again in a moment.');
+  if (cur.status === 'SUCCEEDED') return toPayment(cur);
+
+  const now = new Date();
+  // Card declines do not count against a wallet payment, so attempts are left out of this check.
+  const check = checkPayable({ ...cur, attempts: 0 }, now);
+  if (!check.ok) {
+    if (check.reason === 'HOLD_EXPIRED') throw new PaymentError(409, 'HOLD_EXPIRED', 'The held time has expired. Please book again.');
+    throw new PaymentError(409, 'NOT_PAYABLE', `This payment can no longer be paid (${cur.status.toLowerCase()}).`);
+  }
+  if (cur.amountMinor <= 0) throw new PaymentError(409, 'NOT_PAYABLE', 'There is nothing to pay.');
+
+  const claimed = await col.payments().findOneAndUpdate(
+    {
+      _id: cur._id,
+      status: 'PENDING',
+      expiresAt: { $gt: now },
+      $or: [{ chargeLockUntil: null }, { chargeLockUntil: { $lt: now } }],
+    },
+    { $set: { chargeLockUntil: new Date(now.getTime() + 30_000) } },
+    { returnDocument: 'after' },
+  );
+  if (!claimed) throw new PaymentError(409, 'PAYMENT_IN_PROGRESS', 'A payment is already being processed.');
+
+  const unlock = () => col.payments().updateOne({ _id: claimed._id }, { $set: { chargeLockUntil: null } });
+  let debit: 'APPLIED' | 'DUPLICATE' | 'INSUFFICIENT';
+  try {
+    debit = await debitForPayment(patientId, claimed);
+  } catch (e) {
+    await unlock();
+    throw e;
+  }
+  if (debit === 'INSUFFICIENT') {
+    await unlock();
+    const balanceMinor = (await col.wallets().findOne({ _id: patientId }))?.balanceMinor ?? 0;
+    throw new PaymentError(402, 'INSUFFICIENT_BALANCE', 'Your wallet does not have enough money for this payment.', {
+      balanceMinor,
+      shortfallMinor: Math.max(0, claimed.amountMinor - balanceMinor),
+    });
+  }
+
+  const at = new Date();
+  const done = await col.payments().findOneAndUpdate(
+    { _id: claimed._id, status: 'PENDING' },
+    {
+      $set: { status: 'SUCCEEDED', providerRef: `wallet_${claimed._id}`, paidVia: 'wallet', paidAt: at, chargeLockUntil: null, updatedAt: at, hasPending: true },
+      $push: { attemptLog: { at, outcome: 'success' }, pendingEvents: newEvent('PaymentReceived', eventPayload(claimed, { method: 'wallet' })) },
+    },
+    { returnDocument: 'after' },
+  );
+  if (done) return toPayment(done);
+
+  // The hold ended (payment voided) while paying: give the money straight back.
+  await creditRefund(patientId, claimed);
+  throw new PaymentError(409, 'HOLD_EXPIRED', 'The held time expired while paying. Nothing was taken from your wallet. Please book again.');
 }
