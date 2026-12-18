@@ -1,0 +1,22 @@
+# Docker build context = the repository root (see infra/docker-compose.yml). The Dockerfiles COPY specific paths only;
+# this file keeps secrets out of every image and keeps the upload small.
+
+# Secrets and local state: never in an image. Real .env files hold local settings, .dev-keys holds a private signing key.
+**/.env
+**/.env.*
+**/.dev-keys
+**/.dev-data
+
+# Rebuilt inside the image
+**/node_modules
+**/dist
+
+# Not needed to build a service (the Flutter app's build output alone is hundreds of MB)
+.git
+apps
+dev
+docs
+infra
+contracts
+**/*.log
+**/*.md

@@ -1,0 +1,4 @@
+# Docker reads these inside Linux containers: keep LF line endings even when checked out on Windows.
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+*.yml text eol=lf

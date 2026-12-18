@@ -5,7 +5,7 @@ Scope, flows, security model and phases: [docs/CHARTER.md](docs/CHARTER.md).
 ## Layout
 ```
 contracts/events/      event schemas (no PHI in events)
-infra/                 docker-compose (MongoDB, RabbitMQ; heavy extras under --profile full)
+infra/                 docker-compose (MongoDB, RabbitMQ; the three services as images under --profile full)
 libs/eventbus/         event bus: MongoDB transport for dev, RabbitMQ transport for production
 services/identity/     accounts, RS256 tokens, rotating refresh tokens, JWKS
 services/scheduling/   doctors, slots, booking, state machine, outbox, payment-event consumer
@@ -92,7 +92,7 @@ There is no confirm endpoint: an appointment becomes CONFIRMED only when Schedul
 ## Event bus (`libs/eventbus`)
 One interface (`publish`, `subscribe(consumer, types, handler)`), two transports, chosen by `EVENT_BUS`:
 - `mongo` (default without `AMQP_URL`): deliveries are documents in `bus_deliveries`, one per consumer and event. A consumer claims one with a 30 s lease, retries with exponential backoff (5 attempts), then marks it `dead`. Subscriptions persist, so events published while a consumer is down wait for it. Duplicate publishes are no-ops. All services must use the same `BUS_MONGO_DB`. Limits: polling latency (about a second), and a consumer subscribed after an event was published does not receive it.
-- `amqp`: topic exchange `careconnect.events`, one queue per consumer, dead-letter exchange. **Written but never run against a real broker** (Docker is not installed here).
+- `amqp`: topic exchange `careconnect.events`, one queue per consumer, dead-letter exchange. **Written but never run against a real broker** (no Docker or RabbitMQ on the dev laptop). Known gap to close before real traffic: unlike `mongo`, a failing handler is dead-lettered on its FIRST failure (no delayed retries), and a lost broker connection is not re-established.
 - `NonRetryableError` sends an event straight to the dead letters. Ops helpers: `deadLetters()`, `replayDead()`, `pendingCount()`.
 
 Delivery is at-least-once, so every consumer dedupes on `eventId`. The library is consumed from `dist/`, so rebuild after editing it: `cd libs/eventbus && npm install && npm run build` (10 tests: `npm test`).
@@ -152,6 +152,20 @@ flutter run
 Seeded dev accounts (password `DevOnly!Passw0rd`, public: keep the stack on localhost): `patient@careconnect.test`, `admin@careconnect.test`, and doctors `dr.rao` / `dr.shah` / `dr.iyer` at `@careconnect.test`.
 A held appointment shows "Pay" and opens a payment sheet (sandbox gateway). Debug builds add a switch to use a declined test card.
 
+## Docker (optional)
+The everyday way to run this project is the Docker-free dev stack above. The Docker files exist so the services can be shipped and so the RabbitMQ transport can be exercised.
+```
+docker compose -f infra/docker-compose.yml up -d mongo rabbitmq                 # just the infrastructure (light)
+node infra/make-dev-key.js                                                      # once: throwaway Identity signing key into infra/.env (git-ignored)
+docker compose -f infra/docker-compose.yml --profile full up -d --build         # + Identity, Scheduling, Billing images (and the unused redis/minio/livekit extras)
+```
+- **Build context is the repository root** (`context: ..`), because Scheduling and Billing depend on `libs/eventbus` (a `file:` dependency). Building from a service folder alone fails at `npm run build` with "Cannot find module '@careconnect/eventbus'". The Dockerfiles keep the repo's folder layout (`/app/libs/eventbus`, `/app/services/<name>`) so the lockfile link resolves unchanged. `.dockerignore` keeps `.env` files and `.dev-keys` (a private key) out of every image.
+- Images run as the unprivileged `node` user on `node:24-alpine`, in production mode, with a `/healthz` health check. Identity refuses to start in production without `IDENTITY_PRIVATE_KEY_PEM` (hence the helper). Billing runs in development mode in the compose file only, because the sandbox gateway is refused in production.
+- Services talk to RabbitMQ when `AMQP_URL` is set (compose does), to the Mongo bus otherwise. Each service has its own database on the one MongoDB, same names as the dev stack.
+- Everything is published on 127.0.0.1 only. This stack and the dev stack use the same ports: run one or the other. If a MongoDB already runs on this machine, set `MONGO_HOST_PORT` (for example 27018) in `infra/.env`.
+- **Status: the images have never been built by Docker** (not installed on the dev laptop; Windows needs WSL2, which is also not installed). What was checked instead: each Dockerfile's steps were replayed in the same folder layout with the same build-context exclusions (builds pass, production dependencies only, the event bus resolves); the resulting `dist` folders ran the seed and the whole 31-step `npm run e2e` against a throwaway MongoDB, Identity in production mode with a key, Billing in sandbox mode; the old layout was reproduced failing at the TypeScript build; the compose file parses and its Dockerfile paths resolve. Not proven: the Docker daemon itself (base image pull, layer caching, the health check, the compose networking) and anything over AMQP.
+- Dependency audit of what these images ship (`npm audit --omit=dev`): 1 critical, 3 high, 4 moderate, the same in all three services. The advisories are the MongoDB driver (SRV/OIDC, neither used with a plain `mongodb://` URL) and denial-of-service bugs in Express body parsing, file uploads (unused) and query-string parsing. They are cleared by NestJS 10 to 12 and MongoDB driver 6 to 7, which are major upgrades still to do and test.
+
 ## Patient app (`apps/patient_app`)
 Five tabs: **Home** (greeting, search, next visit, health at a glance, doctors), **Doctors**, **Visits**, **My health**, **Profile**. Booking opens full screen above the tabs.
 
@@ -170,4 +184,4 @@ Five tabs: **Home** (greeting, search, next visit, health at a glance, doctors),
 ## Status
 - Verified by automated tests: Scheduling 17 unit + 27 integration (incl. the 8-way booking race, the payment events and booking for a family member); Billing 11 unit + 66 integration (incl. concurrent pay, refunds, late payments, and the wallet: 20 simultaneous debits, idempotent top-ups, refund to wallet vs card, crash recovery); event bus 10; Identity 18 unit + 23 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Flutter 208 (API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member, wallet: top-up limits and retries, pay from wallet, stale-balance refresh).
 - Verified live against the running stack (`npm run e2e`, 31 steps): book, payment created from the event, decline, retry, confirm via event, cancel and refund, three declines and expiry, slot freed; the wallet (top-up, same id twice adds once, declined top-up, pay from wallet, cancel refunds to the wallet, empty wallet refused with the shortfall, wallets private to their owner, using throwaway users so your own wallet is untouched); plus killing and restarting Billing mid-flow. The wallet screens, Add money, paying from the wallet and a cancel were also driven on a real phone.
-- Not yet run: the RabbitMQ transport (needs a broker; Docker is not installed here), the Docker images of Scheduling and Billing (their Dockerfiles do not yet copy `libs/eventbus`), a real payment gateway and webhook, Notification/Video/Records/Prescription services, doctor app, CI.
+- Not yet run: the RabbitMQ transport (needs a broker; none on the dev laptop), the Docker images (fixed and replayed step by step without Docker, never built by Docker: see the Docker section), a real payment gateway and webhook, Notification/Video/Records/Prescription services, doctor app, CI.
