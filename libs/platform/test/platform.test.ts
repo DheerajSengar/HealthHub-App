@@ -5,7 +5,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import {
   AuthFailure,
   authConfigFromEnv,
-  clientErrorOf,
+  bodyErrorOf, clientErrorOf,
   corsOrigin,
   createLogger,
   createTokenVerifier,
@@ -290,4 +290,15 @@ test('shutdown: closes in order, keeps going when one closer fails, exits once, 
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(exits2, [1]);
   assert.ok(c2.lines.some((l) => JSON.parse(l).msg === 'unhandled rejection'));
+});
+
+test('an unreadable body gets the same answer bare or wrapped in a framework exception, and never echoes the request', () => {
+  const parse = Object.assign(new SyntaxError('Unexpected token in JSON: {"password":"secret"'), { status: 400, type: 'entity.parse.failed' });
+  const large = Object.assign(new Error('request entity too large'), { status: 413, type: 'entity.too.large' });
+  for (const e of [parse, Object.assign(new Error(parse.message), { status: 400, cause: parse })]) {
+    assert.deepEqual(bodyErrorOf(e), { status: 400, code: 'HTTP_400', message: 'The request body is not valid JSON' });
+  }
+  for (const e of [large, Object.assign(new Error('x'), { status: 413, cause: large })]) assert.equal(bodyErrorOf(e)?.code, 'PAYLOAD_TOO_LARGE');
+  assert.equal(bodyErrorOf(Object.assign(new Error('a deliberate message'), { status: 400 })), null);
+  assert.equal(bodyErrorOf(undefined), null);
 });

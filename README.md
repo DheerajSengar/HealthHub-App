@@ -177,7 +177,7 @@ The library is consumed from `dist/`, so rebuild after editing it: `cd libs/plat
 - Booking retries are idempotent; unpaid holds expire after 10 minutes.
 
 ## Run everything locally (no Docker)
-Needs Node 20.12+ (for the built-in `.env` loader), a local MongoDB on 127.0.0.1:27017 (the dev stack only ever touches the `careconnect_*` databases listed above), and Flutter.
+Needs Node 20.19+ (NestJS 12 and the MongoDB 7 driver require it), a local MongoDB on 127.0.0.1:27017 (the dev stack only ever touches the `careconnect_*` databases listed above), and Flutter.
 ```
 cd libs/eventbus && npm install && npm run build           # once, and after editing the library
 cd ../platform && npm install && npm run build            # same
@@ -208,7 +208,7 @@ docker compose -f infra/docker-compose.yml --profile full up -d --build         
 - Services talk to RabbitMQ when `AMQP_URL` is set (compose does), to the Mongo bus otherwise. Each service has its own database on the one MongoDB, same names as the dev stack.
 - Everything is published on 127.0.0.1 only. This stack and the dev stack use the same ports: run one or the other. If a MongoDB already runs on this machine, set `MONGO_HOST_PORT` (for example 27018) in `infra/.env`.
 - **Status: the images have never been built by Docker** (not installed on the dev laptop; Windows needs WSL2, which is also not installed). What was checked instead: each Dockerfile's steps were replayed in the same folder layout with the same build-context exclusions (builds pass, production dependencies only, the event bus resolves); the resulting `dist` folders ran the seed and the whole 31-step `npm run e2e` against a throwaway MongoDB, Identity in production mode with a key, Billing in sandbox mode; the old layout was reproduced failing at the TypeScript build; the compose file parses and its Dockerfile paths resolve. Not proven: the Docker daemon itself (base image pull, layer caching, the health check, the compose networking) and anything over AMQP.
-- Dependency audit of what these images ship (`npm audit --omit=dev`): 1 critical, 3 high, 4 moderate, the same in all three services. The advisories are the MongoDB driver (SRV/OIDC, neither used with a plain `mongodb://` URL) and denial-of-service bugs in Express body parsing, file uploads (unused) and query-string parsing. They are cleared by NestJS 10 to 12 and MongoDB driver 6 to 7, which are major upgrades still to do and test.
+- Dependency audit of what these images ship (`npm audit --omit=dev`): 0 known vulnerabilities in all four services and both libraries (18 December 2026, after moving to NestJS 12 and the MongoDB 7 driver). Run it again before every release.
 
 ## Patient app (`apps/patient_app`)
 Five tabs: **Home** (greeting, search, next visit, health at a glance, doctors), **Doctors**, **Visits**, **My health**, **Profile**. Booking opens full screen above the tabs.

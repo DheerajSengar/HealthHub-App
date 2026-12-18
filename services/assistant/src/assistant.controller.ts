@@ -1,5 +1,5 @@
 import { ArgumentsHost, Body, Catch, Controller, Delete, ExceptionFilter, Get, HttpCode, HttpException, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { clientErrorOf, errorFields, safeMessage } from '@careconnect/platform';
+import { bodyErrorOf, clientErrorOf, errorFields, safeMessage } from '@careconnect/platform';
 import { AuthGuard, AuthUser, Roles } from './auth';
 import * as chat from './chat';
 import { log } from './log';
@@ -13,6 +13,8 @@ export class AssistantErrorFilter implements ExceptionFilter {
       if (e.retryAfterSec) res.set('Retry-After', String(e.retryAfterSec));
       return void res.status(e.status).json({ code: e.code, message: e.message });
     }
+    const body = bodyErrorOf(e);
+    if (body) return void res.status(body.status).json({ code: body.code, message: body.message });
     if (e instanceof HttpException) {
       return void res.status(e.getStatus()).json({ code: 'HTTP_' + e.getStatus(), message: safeMessage(e.getStatus(), e.message) });
     }

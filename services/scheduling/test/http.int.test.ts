@@ -40,8 +40,8 @@ before(async () => {
   infra = await import('../src/infra');
   await infra.connectDb();
 
-  const { NestFactory } = await import('@nestjs/core');
-  const { Module } = await import('@nestjs/common');
+  const { NestFactory } = require('@nestjs/core');
+  const { Module } = require('@nestjs/common');
   const { AppointmentsController, DomainErrorFilter } = await import('../src/appointments.controller');
   class TestModule {}
   Module({ controllers: [AppointmentsController] })(TestModule);

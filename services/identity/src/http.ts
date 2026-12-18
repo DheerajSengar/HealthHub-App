@@ -24,7 +24,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
-import { clientErrorOf, corsOrigin, createLogger, errorFields, hardenExpress, ipFloodGuard, mountHealth, safeMessage } from '@careconnect/platform';
+import { bodyErrorOf, clientErrorOf, corsOrigin, createLogger, errorFields, hardenExpress, ipFloodGuard, mountHealth, safeMessage } from '@careconnect/platform';
 import { AuthError, ConflictError, ForbiddenError, NotFoundError, RateLimitError, ValidationError } from './errors';
 import { ProfileService } from './profile';
 import { Role, TokenService } from './tokens';
@@ -78,7 +78,9 @@ class ErrorFilter implements ExceptionFilter {
     let status = 500;
     let code = 'INTERNAL';
     let message = 'Something went wrong';
-    if (e instanceof AuthError) [status, code, message] = [401, 'INVALID_CREDENTIALS', 'Invalid credentials'];
+    const body = bodyErrorOf(e);
+    if (body) ({ status, code, message } = body);
+    else if (e instanceof AuthError) [status, code, message] = [401, 'INVALID_CREDENTIALS', 'Invalid credentials'];
     else if (e instanceof ValidationError) [status, code, message] = [400, 'VALIDATION', e.message];
     else if (e instanceof ConflictError) [status, code, message] = [409, 'CONFLICT', e.message];
     else if (e instanceof ForbiddenError) [status, code, message] = [403, 'FORBIDDEN', e.message];

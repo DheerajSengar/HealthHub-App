@@ -16,7 +16,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { clientErrorOf, errorFields, safeMessage } from '@careconnect/platform';
+import { bodyErrorOf, clientErrorOf, errorFields, safeMessage } from '@careconnect/platform';
 import { AuthGuard, AuthUser, Roles } from './auth';
 import { log } from './log';
 import * as repo from './repository';
@@ -29,6 +29,11 @@ export class PaymentErrorFilter implements ExceptionFilter {
     const res = host.switchToHttp().getResponse();
     if (e instanceof repo.PaymentError) {
       res.status(e.status).json({ code: e.code, message: e.message, ...e.details });
+      return;
+    }
+    const body = bodyErrorOf(e);
+    if (body) {
+      res.status(body.status).json({ code: body.code, message: body.message });
       return;
     }
     if (e instanceof HttpException) {

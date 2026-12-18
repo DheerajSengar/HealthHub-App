@@ -44,8 +44,8 @@ before(async () => {
   infra = await import('../src/infra');
   llm = await import('../src/llm');
   await infra.connectDb();
-  const { NestFactory } = await import('@nestjs/core');
-  const { Module } = await import('@nestjs/common');
+  const { NestFactory } = require('@nestjs/core');
+  const { Module } = require('@nestjs/common');
   const { AssistantController, AssistantErrorFilter } = await import('../src/assistant.controller');
   class TestModule {}
   Module({ controllers: [AssistantController] })(TestModule);

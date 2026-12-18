@@ -68,8 +68,8 @@ before(async () => {
   repo = await import('../src/repository');
   await infra.connectDb();
 
-  const { NestFactory } = await import('@nestjs/core');
-  const { Module } = await import('@nestjs/common');
+  const { NestFactory } = require('@nestjs/core');
+  const { Module } = require('@nestjs/common');
   const { AppointmentsController, DomainErrorFilter } = await import('../src/appointments.controller');
   class TestModule {}
   Module({ controllers: [AppointmentsController] })(TestModule);
@@ -193,7 +193,8 @@ test('parallel requests from one person cannot beat the limits (decided by who a
   assert.equal(codes.filter((c) => c === 201).length, 3, JSON.stringify(codes));
   assert.equal(codes.filter((c) => c === 'TOO_MANY_HOLDS').length, 3, JSON.stringify(codes));
   assert.equal(await infra.col.appointments().countDocuments({ patientId: 'race-1', status: 'HELD' }), 3);
-  assert.equal(await infra.col.appointments().countDocuments({ patientId: 'race-1', status: 'CANCELLED' }), 3, 'the losers were released, not left holding slots');
+  // A loser is refused either before its booking is written or straight after (then released): both leave only three live.
+  assert.equal(await infra.col.appointments().countDocuments({ patientId: 'race-1', status: { $nin: ['HELD', 'CANCELLED'] } }), 0, 'the losers were released, not left holding slots');
 
   // one person, same time, three doctors at once: exactly one wins
   const three = await Promise.all(['docA', 'docB', 'docC'].map((d) => book('race-2', d, at(10, '09:00'))));

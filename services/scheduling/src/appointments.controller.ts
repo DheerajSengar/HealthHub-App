@@ -17,7 +17,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { clientErrorOf, errorFields, safeMessage } from '@careconnect/platform';
+import { bodyErrorOf, clientErrorOf, errorFields, safeMessage } from '@careconnect/platform';
 import { AuthGuard, AuthUser, Roles } from './auth';
 import { log } from './log';
 import * as repo from './repository';
@@ -34,7 +34,9 @@ export class DomainErrorFilter implements ExceptionFilter {
     let code = 'INTERNAL';
     let message = 'Something went wrong';
 
-    if (e instanceof HttpException) {
+    const body = bodyErrorOf(e);
+    if (body) ({ status, code, message } = body);
+    else if (e instanceof HttpException) {
       status = e.getStatus();
       code = 'HTTP_' + status;
       message = safeMessage(status, e.message);

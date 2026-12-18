@@ -38,8 +38,8 @@ before(async () => {
   repo = await import('../src/repository');
   await infra.connectDb();
 
-  const { NestFactory } = await import('@nestjs/core');
-  const { Module } = await import('@nestjs/common');
+  const { NestFactory } = require('@nestjs/core');
+  const { Module } = require('@nestjs/common');
   const { PaymentsController, WalletController, PaymentErrorFilter } = await import('../src/payments.controller');
   class TestModule {}
   Module({ controllers: [PaymentsController, WalletController] })(TestModule);

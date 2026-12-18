@@ -81,6 +81,19 @@ export function clientErrorOf(e: unknown): { status: number; code: string; messa
 }
 
 /**
+ * A request whose BODY could not be read. The body parser labels its errors with a `type` ('entity.parse.failed', 'entity.too.large'...)
+ * and Nest 12 wraps them in its own exception with the original as `cause`. Filters ask this FIRST, so the answer is the same
+ * however the error arrives, and the parser's own message (which can quote the request) is never used.
+ */
+export function bodyErrorOf(e: unknown): { status: number; code: string; message: string } | null {
+  const cause = (e as { cause?: unknown } | null)?.cause;
+  const source = [e, cause].find((x) => typeof (x as { type?: unknown } | null | undefined)?.type === 'string');
+  if (!source) return null;
+  if ((source as { type: string }).type === 'entity.parse.failed') return { status: 400, code: 'HTTP_400', message: 'The request body is not valid JSON' };
+  return clientErrorOf(source);
+}
+
+/**
  * Nest turns a body-parser SyntaxError into a 400 whose message is the parser's own, and newer Node versions quote a piece
  * of the request in it (`Unexpected token '}', "{"password":"..."` is not valid JSON). A parser message is replaced by a
  * fixed one; deliberate messages written by our own code never mention JSON and pass through untouched.
