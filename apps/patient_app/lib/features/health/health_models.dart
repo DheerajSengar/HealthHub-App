@@ -188,3 +188,54 @@ class VitalEntry {
     );
   }
 }
+
+/// One reading set against the general adult reference values, for the range diagram. [lowEnd] is where "usual" starts,
+/// [highStart] where "above usual" starts; they are the same numbers [VitalEntry.flag] uses, so the picture and the chip agree.
+class ReferenceRange {
+  const ReferenceRange({required this.label, required this.value, required this.min, required this.max, required this.lowEnd, required this.highStart, required this.usualText});
+  final String label;
+  final double value;
+
+  /// The ends of the drawn scale (a reading outside is pinned to the edge).
+  final double min;
+  final double max;
+  final double lowEnd;
+  final double highStart;
+
+  /// "60 to 100", as shown under the middle band.
+  final String usualText;
+
+  VitalFlag get zone => value < lowEnd ? VitalFlag.below : (value >= highStart ? VitalFlag.above : VitalFlag.usual);
+}
+
+/// The scales to draw for a reading: none for weight (there is no sensible reference) or a sugar reading with no context.
+List<ReferenceRange> referenceRanges(VitalEntry e) {
+  switch (e.kind) {
+    case VitalKind.heartRate:
+      return [ReferenceRange(label: 'Heart rate', value: e.primary, min: 40, max: 140, lowEnd: 60, highStart: 101, usualText: '60 to 100')];
+    case VitalKind.bloodPressure:
+      final dia = e.secondary;
+      if (dia == null) return const [];
+      return [
+        ReferenceRange(label: 'Upper number (systolic)', value: e.primary, min: 70, max: 180, lowEnd: 90, highStart: 140, usualText: '90 to 139'),
+        ReferenceRange(label: 'Lower number (diastolic)', value: dia, min: 40, max: 120, lowEnd: 60, highStart: 90, usualText: '60 to 89'),
+      ];
+    case VitalKind.sugar:
+      final ctx = e.sugarContext;
+      if (ctx == null) return const [];
+      final fasting = ctx == SugarContext.fasting;
+      return [
+        ReferenceRange(
+          label: 'Blood sugar, ${ctx.label.toLowerCase()}',
+          value: e.primary,
+          min: 40,
+          max: 220,
+          lowEnd: 70,
+          highStart: fasting ? 100 : 140,
+          usualText: fasting ? '70 to 99' : '70 to 139',
+        ),
+      ];
+    case VitalKind.weight:
+      return const [];
+  }
+}

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:patient_app/app/router.dart';
 import 'package:patient_app/app/theme.dart';
 import 'package:patient_app/app/theme_mode.dart';
+import 'package:patient_app/features/notifications/appointment_alarms.dart';
 import 'package:patient_app/features/reminders/reminders.dart';
 
 class App extends ConsumerWidget {
@@ -12,6 +13,8 @@ class App extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Keeps medicine alarms in step with the saved list from the moment the app starts (and clears them on sign-out).
     ref.watch(remindersProvider);
+    // The same for appointment alarms: a day and an hour before each confirmed visit.
+    ref.watch(appointmentAlarmSyncProvider);
     return MaterialApp.router(
         title: 'CareConnect',
         debugShowCheckedModeBanner: false,

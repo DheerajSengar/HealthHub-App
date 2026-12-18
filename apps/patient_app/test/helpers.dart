@@ -140,6 +140,9 @@ class FakeSchedulingRepository implements SchedulingRepository {
   final cancelled = <String>[];
   var slotFetches = 0;
 
+  /// When set, loading the person's visits fails with this.
+  Object? mineError;
+
   /// Queue of outcomes for successive book() calls; null entry = succeed.
   final bookOutcomes = <Object?>[];
 
@@ -166,7 +169,10 @@ class FakeSchedulingRepository implements SchedulingRepository {
   }
 
   @override
-  Future<List<Appointment>> mine() async => appointments;
+  Future<List<Appointment>> mine() async {
+    if (mineError != null) throw mineError!;
+    return appointments;
+  }
 
   @override
   Future<Appointment> cancel(String id) async {

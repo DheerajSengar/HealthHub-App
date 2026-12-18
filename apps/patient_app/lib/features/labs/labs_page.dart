@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/format.dart';
+import 'package:patient_app/features/labs/lab_journey.dart';
 import 'package:patient_app/features/labs/labs_models.dart';
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/async_states.dart';
@@ -111,6 +112,18 @@ class _LabsPageState extends ConsumerState<LabsPage> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                 children: [
                   DemoLabBanner(text: available ? 'Demo lab. No real laboratory is connected yet, so reports hold made-up values.' : 'Lab booking is not open yet. You can look at the tests, but nothing can be booked.'),
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    clipBehavior: Clip.antiAlias,
+                    child: ExpansionTile(
+                      shape: const Border(),
+                      collapsedShape: const Border(),
+                      leading: const Icon(Icons.route_outlined),
+                      title: const Text('How a home lab test works'),
+                      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      children: const [LabJourney(showButton: false)],
+                    ),
+                  ),
                   TextField(
                     onChanged: (v) => setState(() => _query = v),
                     textInputAction: TextInputAction.search,

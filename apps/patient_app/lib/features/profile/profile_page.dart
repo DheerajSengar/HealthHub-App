@@ -115,6 +115,13 @@ class ProfilePage extends ConsumerWidget {
                 subtitle: 'Invite friends to CareConnect',
                 onTap: () => context.push('/profile/refer'),
               ),
+              if (user?.isAdmin ?? false)
+                InfoCard(
+                  icon: Icons.campaign_outlined,
+                  title: 'Manage home content',
+                  subtitle: 'Slides and notices everyone sees',
+                  onTap: () => context.push('/profile/content'),
+                ),
               InfoCard(
                 icon: Icons.settings_outlined,
                 title: 'Settings',

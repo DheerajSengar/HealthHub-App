@@ -104,7 +104,8 @@ void main() {
       ]) {
         expect(find.text(t), findsOneWidget, reason: t);
       }
-      expect(find.byType(SwitchListTile), findsNothing, reason: 'no AI switch while the server has no AI');
+      expect(find.text('AI-written answers'), findsNothing, reason: 'no AI switch while the server has no AI');
+      expect(find.text('Appointment alarms'), findsOneWidget);
     });
 
     testWidgets('the AI switch appears only when the server offers AI answers, and saves the choice', (tester) async {
@@ -112,11 +113,12 @@ void main() {
       h.assistant.aiAvailable = true;
       await h.pump(tester);
       await openSettings(tester);
-      expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
-      await tester.tap(find.byType(SwitchListTile));
+      final ai = find.widgetWithText(SwitchListTile, 'AI-written answers');
+      expect(tester.widget<SwitchListTile>(ai).value, isFalse);
+      await tester.tap(ai);
       await tester.pumpAndSettle();
       expect(h.assistant.consent, isTrue);
-      expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+      expect(tester.widget<SwitchListTile>(ai).value, isTrue);
     });
 
     testWidgets('Emergency numbers opens the same call sheet', (tester) async {

@@ -2,6 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/format.dart';
+import 'package:patient_app/features/content/slide_carousel.dart';
+import 'package:patient_app/features/labs/lab_journey.dart';
+import 'package:patient_app/features/notifications/notifications.dart';
+import 'package:patient_app/features/reminders/reminders.dart';
 import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/health/health_page.dart' show FlagChip;
 import 'package:patient_app/features/profile/address_picker.dart' show LocationChip;
@@ -45,18 +49,25 @@ class HomePage extends ConsumerWidget {
           padding: EdgeInsets.zero,
           children: [
             _Header(name: firstNameOf(user?.name)),
+            const SlideCarousel(),
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 20, 16, 88),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _UpcomingVisit(),
+                  SizedBox(height: 12),
+                  _TodayCard(),
                   SizedBox(height: 20),
                   _QuickActions(),
                   SizedBox(height: 24),
                   _SectionTitle('Your health at a glance', action: 'See all', route: '/health'),
                   SizedBox(height: 8),
                   _HealthGlance(),
+                  SizedBox(height: 24),
+                  _SectionTitle('How a home lab test works', action: 'Lab tests', route: '/labs', push: true),
+                  SizedBox(height: 8),
+                  Card(margin: EdgeInsets.zero, child: Padding(padding: EdgeInsets.fromLTRB(16, 14, 16, 14), child: LabJourney())),
                   SizedBox(height: 24),
                   _SectionTitle('Book a doctor', action: 'See all', route: '/doctors', push: true),
                   SizedBox(height: 8),
@@ -99,6 +110,7 @@ class _Header extends StatelessWidget {
                     LocationChip(color: c.onHeader),
                   ]),
                 ),
+                NotificationBell(color: c.onHeader),
                 ThemeToggleButton(color: c.onHeader),
               ]),
               const SizedBox(height: 14),
@@ -231,6 +243,35 @@ class _UpcomingVisit extends ConsumerWidget {
   }
 }
 
+/// What is coming up today on this phone: the next medicine reminder, or a nudge to set one up.
+class _TodayCard extends ConsumerWidget {
+  const _TodayCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context);
+    final reminders = ref.watch(remindersProvider).value;
+    if (reminders == null) return const SizedBox.shrink();
+    final active = reminders.items.where((r) => r.enabled).length;
+    final left = timesLeftToday(reminders, ref.watch(clockProvider)().toLocal());
+    final (title, subtitle) = active == 0
+        ? ('Medicine reminders', 'Set a daily alarm so you never miss a dose')
+        : left.isEmpty
+            ? ('Medicines today', 'Nothing more to take today')
+            : ('Next medicine at ${formatClock(left.first)}', left.length == 1 ? 'That is the last one today' : '${left.length - 1} more today');
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        leading: CircleAvatar(backgroundColor: t.colorScheme.primaryContainer, child: Icon(Icons.medication_rounded, color: t.colorScheme.onPrimaryContainer)),
+        title: Text(title, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.push('/profile/reminders'),
+      ),
+    );
+  }
+}
 class _QuickActions extends StatelessWidget {
   const _QuickActions();
 

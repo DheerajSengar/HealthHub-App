@@ -6,11 +6,13 @@ import 'package:patient_app/app/theme_mode.dart';
 import 'package:patient_app/core/api/token_store.dart';
 import 'package:patient_app/core/storage/local_store.dart';
 import 'package:patient_app/features/billing/checkout.dart';
+import 'package:patient_app/features/notifications/appointment_alarms.dart';
 import 'package:patient_app/features/health/health_repository.dart';
 import 'package:patient_app/features/onboarding/onboarding.dart';
 import 'package:patient_app/features/reminders/reminders.dart';
 import 'package:patient_app/providers.dart';
 
+import 'content_fakes.dart';
 import 'helpers.dart';
 import 'labs_fakes.dart';
 
@@ -19,9 +21,10 @@ final visit = fixedNow.add(const Duration(days: 2));
 
 /// The real App (router, theme, every screen) wired to in-memory fakes, signed in as the patient "Asha".
 class Harness {
-  Harness({FakeProfileRepository? profile, FakeWalletRepository? wallet, ThemeMode theme = ThemeMode.light, this.onboarded = true})
+  Harness({FakeProfileRepository? profile, FakeWalletRepository? wallet, ThemeMode theme = ThemeMode.light, this.onboarded = true, MemoryLocalStore? store, this.carouselEvery = const Duration(days: 1)})
       : profile = profile ?? FakeProfileRepository(),
         wallet = wallet ?? FakeWalletRepository(),
+        store = store ?? MemoryLocalStore(),
         initialTheme = theme {
     billing = FakeBillingRepository(wallet: this.wallet);
   }
@@ -33,8 +36,11 @@ class Harness {
   final referral = FakeReferralRepository();
   final scheduler = FakeReminderScheduler();
   final photos = FakePhotoPicker();
+  final content = FakeContentRepository();
+  final alarms = FakeAppointmentAlarmScheduler();
   final scan = FakeScanRepository();
-  final store = MemoryLocalStore();
+  final MemoryLocalStore store;
+  final Duration carouselEvery;
   final auth = FakeAuthRepository()..restored = patientUser;
   final scheduling = FakeSchedulingRepository();
   final assistant = FakeAssistantRepository();
@@ -65,6 +71,9 @@ class Harness {
         reminderSchedulerProvider.overrideWithValue(scheduler),
         photoPickerProvider.overrideWithValue(photos),
         scanRepositoryProvider.overrideWithValue(scan),
+        contentRepositoryProvider.overrideWithValue(content),
+        appointmentAlarmSchedulerProvider.overrideWithValue(alarms),
+        carouselIntervalProvider.overrideWithValue(carouselEvery),
         initialOnboardedProvider.overrideWithValue(onboarded),
         labPollIntervalProvider.overrideWithValue(const Duration(hours: 1)),
         dialProvider.overrideWithValue((n) async {

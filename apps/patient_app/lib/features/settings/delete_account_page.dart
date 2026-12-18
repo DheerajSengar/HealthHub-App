@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/api/api_exception.dart';
 import 'package:patient_app/core/format.dart';
+import 'package:patient_app/features/notifications/appointment_alarms.dart';
+import 'package:patient_app/features/notifications/notifications.dart';
 import 'package:patient_app/features/wallet/wallet_models.dart';
 import 'package:patient_app/features/reminders/reminders.dart';
 import 'package:patient_app/providers.dart';
@@ -45,6 +47,9 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
     });
     try {
       final health = ref.read(healthRepositoryProvider);
+      final store = ref.read(localStoreProvider);
+      final alarms = ref.read(appointmentAlarmSchedulerProvider);
+      final userId = ref.read(authProvider).user?.id;
       await ref.read(authProvider.notifier).deleteAccount(
             password: _password.text,
             giveUpWalletMinor: wallet.balanceMinor > 0 ? wallet.balanceMinor : null,
@@ -52,6 +57,8 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
               // Readings and medicine reminders live only on this phone: remove them with the account.
               await health.deleteAll();
               await wipeReminders(ref.read(reminderStoreProvider), ref.read(reminderSchedulerProvider));
+              await wipeAppointmentAlarms(store, alarms, userId);
+              await wipeNotificationState(store, userId);
             },
           );
       // The router now shows the sign-in screen.

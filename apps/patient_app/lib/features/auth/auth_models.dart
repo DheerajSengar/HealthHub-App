@@ -14,6 +14,7 @@ class AuthUser {
   final List<String> roles;
 
   bool get isPatient => roles.contains('patient');
+  bool get isAdmin => roles.contains('admin');
 
   AuthUser withName(String newName) => AuthUser(id: id, email: email, name: newName, roles: roles);
 }

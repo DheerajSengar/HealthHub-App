@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/api/api_exception.dart';
 import 'package:patient_app/features/emergency/emergency_sheet.dart';
+import 'package:patient_app/features/notifications/appointment_alarms.dart';
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/ui.dart';
 
@@ -105,6 +106,27 @@ class SettingsPage extends ConsumerWidget {
             title: 'Sign out of all devices',
             subtitle: 'If you lost a phone or think someone else has access',
             onTap: () => _signOutEverywhere(context, ref),
+          ),
+          const _Heading('Alerts'),
+          InfoCard(
+            icon: Icons.notifications_outlined,
+            title: 'Notifications',
+            subtitle: 'Updates, visits, lab reports and your alarms',
+            onTap: () => context.push('/notifications'),
+          ),
+          Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: SwitchListTile(
+              secondary: const Icon(Icons.event_available_outlined),
+              title: const Text('Appointment alarms'),
+              subtitle: const Text('A reminder a day and an hour before a confirmed visit. Kept on this phone.'),
+              value: ref.watch(appointmentAlarmsEnabledProvider).value ?? true,
+              onChanged: (v) async {
+                final messenger = ScaffoldMessenger.of(context);
+                final allowed = await ref.read(appointmentAlarmsEnabledProvider.notifier).set(v);
+                if (!allowed) messenger.showSnackBar(const SnackBar(content: Text('Notifications are turned off for this app, so the alarms cannot ring. Turn them on in the phone settings.')));
+              },
+            ),
           ),
           const _Heading('Privacy'),
           if (info != null && info.aiAvailable)

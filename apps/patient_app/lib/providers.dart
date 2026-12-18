@@ -10,6 +10,8 @@ import 'package:patient_app/features/scan/scan_repository.dart';
 import 'package:patient_app/features/auth/auth_controller.dart';
 import 'package:patient_app/features/auth/auth_models.dart';
 import 'package:patient_app/features/auth/auth_repository.dart';
+import 'package:patient_app/features/content/content_models.dart';
+import 'package:patient_app/features/content/content_repository.dart';
 import 'package:patient_app/features/billing/billing_repository.dart';
 import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/health/health_repository.dart';
@@ -63,8 +65,10 @@ final slotsProvider = FutureProvider.autoDispose.family<List<Slot>, String>((ref
   return ref.watch(schedulingRepositoryProvider).slots(doctorId, ymd(today), 14);
 });
 
-final appointmentsProvider =
-    FutureProvider.autoDispose<List<Appointment>>((ref) => ref.watch(schedulingRepositoryProvider).mine());
+final appointmentsProvider = FutureProvider.autoDispose<List<Appointment>>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id)); // one person's visits are never shown to the next person who signs in
+  return ref.watch(schedulingRepositoryProvider).mine();
+});
 
 final profileRepositoryProvider = Provider<ProfileRepository>((ref) => HttpProfileRepository(ref.watch(apiProvider)));
 
@@ -159,6 +163,26 @@ final referralProvider = FutureProvider.autoDispose<ReferralInfo>((ref) {
   return ref.watch(referralRepositoryProvider).mine();
 });
 
+final contentRepositoryProvider = Provider<ContentRepository>((ref) => HttpContentRepository(ref.watch(apiProvider)));
+
+/// The promo slides admins published (Home carousel). Empty list or an error simply hides the carousel.
+final slidesProvider = FutureProvider.autoDispose<List<Slide>>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(contentRepositoryProvider).slides();
+});
+
+/// Notices admins published (shown under the bell).
+final noticesProvider = FutureProvider.autoDispose<List<Notice>>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(contentRepositoryProvider).notices();
+});
+
+/// Admin tool: every slide and notice, including hidden ones.
+final adminSlidesProvider = FutureProvider.autoDispose<List<Slide>>((ref) => ref.watch(contentRepositoryProvider).adminSlides());
+final adminNoticesProvider = FutureProvider.autoDispose<List<Notice>>((ref) => ref.watch(contentRepositoryProvider).adminNotices());
+
+/// How long each slide stays before the carousel moves on. Tests override it.
+final carouselIntervalProvider = Provider<Duration>((ref) => const Duration(seconds: 6));
 /// Opens the phone's dialler (it does not place the call). False when the device has none.
 final dialProvider = Provider<Future<bool> Function(String)>((ref) => (number) => launchUrl(Uri(scheme: 'tel', path: number)));
 

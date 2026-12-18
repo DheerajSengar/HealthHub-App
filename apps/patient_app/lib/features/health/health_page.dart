@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/format.dart';
 import 'package:patient_app/features/health/add_reading_sheet.dart';
 import 'package:patient_app/features/health/health_models.dart';
+import 'package:patient_app/features/health/range_diagram.dart';
 import 'package:patient_app/features/health/vital_chart.dart';
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/async_states.dart';
@@ -147,6 +148,11 @@ class _LatestCard extends StatelessWidget {
               if (entry.flag != null) FlagChip(flag: entry.flag!),
               Text(_when(entry), style: t.textTheme.bodySmall),
             ]),
+            for (final r in referenceRanges(entry)) RangeDiagram(range: r, unit: entry.kind.unit),
+            if (referenceRanges(entry).isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text('General guidance for adults. Not a diagnosis.', style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+            ],
           ],
         ),
       ),

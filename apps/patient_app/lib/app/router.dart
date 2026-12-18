@@ -7,6 +7,8 @@ import 'package:patient_app/features/auth/auth_models.dart';
 import 'package:patient_app/features/auth/forgot_password_page.dart';
 import 'package:patient_app/features/auth/login_page.dart';
 import 'package:patient_app/features/auth/register_page.dart';
+import 'package:patient_app/features/content/manage_content_page.dart';
+import 'package:patient_app/features/notifications/notifications_page.dart';
 import 'package:patient_app/features/emergency/emergency_sheet.dart';
 import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/onboarding/onboarding.dart';
@@ -81,6 +83,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/profile/addresses/:id', builder: (_, s) => AddressFormPage(addressId: s.pathParameters['id'])),
       GoRoute(path: '/profile/reminders', builder: (_, _) => const RemindersPage()),
       GoRoute(path: '/profile/refer', builder: (_, _) => const ReferralPage()),
+      GoRoute(path: '/profile/content', builder: (_, _) => const ManageContentPage()),
+      GoRoute(path: '/notifications', builder: (_, _) => const NotificationsPage()),
       GoRoute(path: '/profile/settings', builder: (_, _) => const SettingsPage()),
       GoRoute(path: '/profile/settings/password', builder: (_, _) => const ChangePasswordPage()),
       GoRoute(path: '/profile/settings/delete', builder: (_, _) => const DeleteAccountPage()),
@@ -143,7 +147,7 @@ class _Shell extends ConsumerWidget {
         floatingActionButton: const AssistantBubble(), // bottom-right on every tab
         bottomNavigationBar: _FooterFrame(
           child: NavigationBar(
-          height: 72,
+          height: 68,
           selectedIndex: _itemOfBranch(shell.currentIndex),
           onDestinationSelected: (i) {
             if (i == _scanItem) {
@@ -174,20 +178,30 @@ class _Shell extends ConsumerWidget {
       );
 }
 
-/// The footer sits on a soft shadow with rounded top corners, so it reads as one raised bar.
+/// The footer is a floating capsule: inset from the screen edges with the page showing around it, on a soft shadow.
 class _FooterFrame extends StatelessWidget {
   const _FooterFrame({required this.child});
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    const radius = BorderRadius.vertical(top: Radius.circular(22));
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.10), blurRadius: 18, offset: const Offset(0, -4))],
+    final scheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(32);
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: radius,
+            border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.55)),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: scheme.isDark ? 0.5 : 0.14), blurRadius: 22, offset: const Offset(0, 8))],
+          ),
+          child: ClipRRect(borderRadius: radius, child: child),
+        ),
       ),
-      child: ClipRRect(borderRadius: radius, child: child),
     );
   }
 }

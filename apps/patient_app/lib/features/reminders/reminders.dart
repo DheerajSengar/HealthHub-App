@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:patient_app/core/notify.dart';
 import 'package:patient_app/core/storage/local_store.dart';
 import 'package:patient_app/providers.dart';
-import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 // Medicine reminders live ONLY on this phone: the list is kept encrypted (like health readings) and the alarms are
@@ -80,6 +80,12 @@ String clockOf(int hour, int minute) => '${hour.toString().padLeft(2, '0')}:${mi
 
 List<String> normalizeTimes(Iterable<String> times) => (times.where((t) => RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(t)).toSet().toList()..sort()).take(maxTimesPerReminder).toList();
 
+/// The "HH:mm" times still to come today across every reminder that is switched on, soonest first. [nowLocal] is the
+/// phone's local time (callers pass `now.toLocal()`).
+List<String> timesLeftToday(RemindersState s, DateTime nowLocal) {
+  final now = clockOf(nowLocal.hour, nowLocal.minute);
+  return [for (final r in s.items.where((r) => r.enabled)) for (final t in r.times) if (t.compareTo(now) > 0) t]..sort();
+}
 /// Encrypted on-device storage, one list per signed-in person.
 class ReminderStore {
   ReminderStore(this._store, this._userId);
@@ -112,34 +118,25 @@ abstract class ReminderScheduler {
 }
 
 class LocalNotificationScheduler implements ReminderScheduler {
-  final _plugin = FlutterLocalNotificationsPlugin();
-  Future<void>? _ready;
+  @override
+  Future<bool> ensurePermission() => LocalNotifier.ensurePermission();
 
-  Future<void> _init() => _ready ??= () async {
-        tzdata.initializeTimeZones();
-        // India has one time zone and no daylight saving, and this app is for India.
-        tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
-        await _plugin.initialize(settings: const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
-      }();
+  Future<void> _clear() => LocalNotifier.cancelWhere((id) => id < alarmIdBase);
 
   @override
-  Future<bool> ensurePermission() async {
-    await _init();
-    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    return (await android?.requestNotificationsPermission()) ?? true;
-  }
+  Future<void> sync(RemindersState state) => LocalNotifier.serial(() => _sync(state));
 
-  @override
-  Future<void> sync(RemindersState state) async {
-    await _init();
-    await _plugin.cancelAllPendingNotifications();
+  Future<void> _sync(RemindersState state) async {
+    await LocalNotifier.ready();
+    await _clear();
+    final plugin = LocalNotifier.plugin;
     final now = tz.TZDateTime.now(tz.local);
     for (final r in state.items.where((r) => r.enabled)) {
       for (var i = 0; i < r.times.length; i++) {
         final p = r.times[i].split(':');
         var at = tz.TZDateTime(tz.local, now.year, now.month, now.day, int.parse(p[0]), int.parse(p[1]));
         if (!at.isAfter(now)) at = at.add(const Duration(days: 1));
-        await _plugin.zonedSchedule(
+        await plugin.zonedSchedule(
           id: r.id * 10 + i,
           scheduledDate: at,
           title: 'Medicine reminder',
@@ -163,12 +160,8 @@ class LocalNotificationScheduler implements ReminderScheduler {
   }
 
   @override
-  Future<void> cancelAll() async {
-    await _init();
-    await _plugin.cancelAllPendingNotifications();
-  }
+  Future<void> cancelAll() => LocalNotifier.serial(_clear);
 }
-
 final reminderSchedulerProvider = Provider<ReminderScheduler>((ref) => LocalNotificationScheduler());
 
 final reminderStoreProvider = Provider<ReminderStore?>((ref) {
@@ -180,7 +173,11 @@ class RemindersController extends AsyncNotifier<RemindersState> {
   @override
   Future<RemindersState> build() async {
     final store = ref.watch(reminderStoreProvider);
-    if (store == null) return const RemindersState();
+    if (store == null) {
+      // Signed out: the last person's alarms must not keep ringing on this phone.
+      unawaited(_syncQuietly(const RemindersState()));
+      return const RemindersState();
+    }
     final s = await store.load();
     // Alarms can be lost (phone restored, app data cleared): make them match the saved list every time the app starts.
     unawaited(_syncQuietly(s));
