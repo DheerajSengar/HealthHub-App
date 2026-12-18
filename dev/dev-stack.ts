@@ -54,13 +54,16 @@ async function main() {
   for (const t of targets) console.log(`        ${t.owner.padEnd(11)} -> ${t.db}`);
 
   // Dev-only: the first admin account, created once by Identity from these two variables.
-  start('identity', { ADMIN_EMAIL, ADMIN_PASSWORD: DEV_PASSWORD });
+  // TRUST_PROXY=1: dev-only, so the API check can play different client addresses (X-Forwarded-For) and exercise the
+  // per-address limits without locking this laptop out. A real deployment sets the hop count of ITS proxy (or leaves it unset).
+  start('identity', { ADMIN_EMAIL, ADMIN_PASSWORD: DEV_PASSWORD, TRUST_PROXY: '1' });
   start('scheduling');
   start('billing');
 
-  await waitFor('http://127.0.0.1:3002/healthz', 'identity');
-  await waitFor('http://127.0.0.1:3001/healthz', 'scheduling');
-  await waitFor('http://127.0.0.1:3003/healthz', 'billing');
+  // /readyz asks each service's database, so "healthy" here means "can really serve".
+  await waitFor('http://127.0.0.1:3002/readyz', 'identity');
+  await waitFor('http://127.0.0.1:3001/readyz', 'scheduling');
+  await waitFor('http://127.0.0.1:3003/readyz', 'billing');
   await seed();
 
   const db = (owner: string) => targets.find((t) => t.owner === owner)?.db ?? '?';

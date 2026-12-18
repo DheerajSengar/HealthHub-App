@@ -3,11 +3,15 @@ import { MongoServerError } from 'mongodb';
 import { AppointmentDoc, col, newEvent } from './infra';
 import {
   ACTIVE_STATUSES,
+  AUTO_COMPLETE_AFTER_MS,
   AppointmentStatus,
   HOLD_TTL_MS,
   IllegalTransitionError,
+  MAX_HELD_PER_PATIENT,
+  NO_SHOW_GRACE_MS,
   assertTransition,
   patientCanCancel,
+  startWindow,
 } from './domain/appointment';
 import { AvailabilityRule, SlotQuery, generateSlots } from './domain/slots';
 import type { ForMember } from './domain/for-member';
@@ -15,6 +19,18 @@ import type { ForMember } from './domain/for-member';
 export class NotFoundError extends Error {}
 export class SlotUnavailableError extends Error {}
 export class ForbiddenError extends Error {}
+/** The same Idempotency-Key was used for a different booking. Almost certainly a client bug; never answer with the old booking. */
+export class IdempotencyMismatchError extends Error {}
+/** Too many unpaid holds at once. */
+export class TooManyHoldsError extends Error {}
+/** The patient already has a visit at that time. */
+export class OverlapError extends Error {}
+/** The doctor tried to open the consultation outside the allowed window. */
+export class VisitWindowError extends Error {
+  constructor(public readonly code: 'TOO_EARLY' | 'TOO_LATE', message: string) {
+    super(message);
+  }
+}
 
 export interface Appointment {
   id: string;
@@ -135,15 +151,21 @@ export async function book(
   idempotencyKey: string,
   forMember: ForMember | null = null,
 ) {
-  // Idempotent retry: same patient + key returns the original booking.
+  // Idempotent retry: same patient + key returns the original booking, but only for the SAME request. A key reused for
+  // a different doctor, time or person is a client mistake, and silently returning the old booking would hide it.
   const existing = await col.appointments().findOne({ patientId, idempotencyKey });
-  if (existing) return toAppointment(existing);
+  if (existing) {
+    if (!sameRequest(existing, doctorId, startAt, forMember)) throw new IdempotencyMismatchError('This Idempotency-Key was already used for a different booking');
+    return toAppointment(existing);
+  }
 
   // Start one day early and look 3 days ahead so any local calendar day (offsets up to +/-14h) is covered.
   const from = new Date(startAt.getTime() - 86_400_000).toISOString().slice(0, 10);
   const { query, fee, currency, doctorName, specialty } = await loadSlotQuery(doctorId, from, 3);
   const slot = generateSlots(query).find((s) => s.startAt.getTime() === startAt.getTime());
   if (!slot) throw new SlotUnavailableError('Slot is not offered or already taken');
+
+  await assertPatientMayHold(patientId, forMember, slot.startAt, slot.endAt);
 
   const now = new Date();
   const base = {
@@ -177,16 +199,73 @@ export async function book(
     if (!isDuplicateKey(e)) throw e;
     // Either an identical retry that raced us (same patient + key) or someone else took the slot.
     const again = await col.appointments().findOne({ patientId, idempotencyKey });
-    if (again) return toAppointment(again);
+    if (again) {
+      if (!sameRequest(again, doctorId, startAt, forMember)) throw new IdempotencyMismatchError('This Idempotency-Key was already used for a different booking');
+      return toAppointment(again);
+    }
     throw new SlotUnavailableError('Slot already taken');
   }
+
+  // The checks before the insert stop the ordinary case; this one settles parallel requests from the same person:
+  // whoever is "older" (held first) keeps the booking, the others are released again.
+  await enforcePatientRulesAfterInsert(doc);
   return appt;
+}
+
+const sameRequest = (d: AppointmentDoc, doctorId: string, startAt: Date, forMember: ForMember | null) =>
+  d.doctorId === doctorId && d.startAt.getTime() === startAt.getTime() && JSON.stringify(d.forMember ?? null) === JSON.stringify(forMember ?? null);
+
+/** Holds that still count: unpaid ones whose time has not run out, and paid visits that are not over. */
+const liveFor = (patientId: string, now: Date) => ({
+  patientId,
+  $or: [
+    { status: { $in: ['CONFIRMED', 'IN_CONSULT'] as AppointmentStatus[] } },
+    { status: 'HELD' as const, heldAt: { $gt: new Date(now.getTime() - HOLD_TTL_MS) } },
+  ],
+});
+
+/**
+ * The overlap rule is about one PERSON, not one account: a parent may book two children (or themself and a child) at the
+ * same time with different doctors. Only the same person cannot be in two consultations at once.
+ */
+const samePerson = (m: ForMember | null | undefined) => (m ? { 'forMember.id': m.id } : { forMember: null });
+const personKey = (m: ForMember | null | undefined) => m?.id ?? null;
+
+/** Before booking: not too many unpaid holds on the account, and the same person is not already booked at that time. */
+async function assertPatientMayHold(patientId: string, forMember: ForMember | null, startAt: Date, endAt: Date): Promise<void> {
+  const now = new Date();
+  const held = await col.appointments().countDocuments({ patientId, status: 'HELD', heldAt: { $gt: new Date(now.getTime() - HOLD_TTL_MS) } });
+  if (held >= MAX_HELD_PER_PATIENT) {
+    throw new TooManyHoldsError(`You already have ${held} unpaid bookings. Pay for or cancel one first.`);
+  }
+  const clash = await col
+    .appointments()
+    .findOne({ ...liveFor(patientId, now), ...samePerson(forMember), startAt: { $lt: endAt }, endAt: { $gt: startAt } }, { projection: { _id: 1 } });
+  if (clash) throw new OverlapError('There is already a visit booked for this person at that time');
+}
+
+/** After the insert: the same two rules, decided by a fixed order so that parallel requests cannot all win. */
+async function enforcePatientRulesAfterInsert(created: AppointmentDoc): Promise<void> {
+  const now = new Date();
+  const others = await col
+    .appointments()
+    .find({ ...liveFor(created.patientId, now), _id: { $ne: created._id } }, { projection: { _id: 1, heldAt: 1, startAt: 1, endAt: 1, status: 1, forMember: 1 } })
+    .toArray();
+  const older = others.filter((o) => o.heldAt < created.heldAt || (o.heldAt.getTime() === created.heldAt.getTime() && o._id < created._id));
+  const tooMany = older.filter((o) => o.status === 'HELD').length >= MAX_HELD_PER_PATIENT;
+  const clash = older.some((o) => personKey(o.forMember) === personKey(created.forMember) && o.startAt < created.endAt && o.endAt > created.startAt);
+  if (!tooMany && !clash) return;
+  await transition(created._id, 'CANCELLED', { actorRole: 'system', reason: 'BOOKING_RULE' }).catch(() => undefined);
+  if (tooMany) throw new TooManyHoldsError('You already have too many unpaid bookings. Pay for or cancel one first.');
+  throw new OverlapError('There is already a visit booked for this person at that time');
 }
 
 const EVENT_FOR: Partial<Record<AppointmentStatus, string>> = {
   CONFIRMED: 'AppointmentConfirmed',
   CANCELLED: 'AppointmentCancelled',
   EXPIRED: 'AppointmentExpired',
+  // The visit never took place: Billing refunds in full (a launch policy: we cannot tell whose fault it was).
+  NO_SHOW: 'AppointmentNoShow',
 };
 
 /**
@@ -209,6 +288,12 @@ export async function transition(
 
   assertTransition(cur.status, to);
   const now = new Date();
+  if (to === 'IN_CONSULT') {
+    // A consultation is opened around its slot, not days ahead and not after the visit was written off as missed.
+    const w = startWindow(cur.startAt, cur.endAt, now);
+    if (w === 'TOO_EARLY') throw new VisitWindowError('TOO_EARLY', 'The consultation can be started 10 minutes before the visit begins');
+    if (w === 'TOO_LATE') throw new VisitWindowError('TOO_LATE', 'This visit\u2019s time has passed');
+  }
   const evtType = EVENT_FOR[to];
   const update: Record<string, unknown> = { $set: { status: to, updatedAt: now } };
   if (evtType) {
@@ -243,4 +328,40 @@ export async function expireStaleHolds(): Promise<number> {
     }
   }
   return n;
+}
+
+/**
+ * Closes visits that never happened. A paid visit nobody opened within the grace period after its slot becomes NO_SHOW
+ * (Billing refunds it from the event); a consultation left open for hours after its slot is completed on the doctor's behalf.
+ */
+export async function closeStaleVisits(now: Date = new Date()): Promise<{ missed: number; completed: number }> {
+  let missed = 0;
+  let completed = 0;
+  const unopened = await col
+    .appointments()
+    .find({ status: 'CONFIRMED', endAt: { $lt: new Date(now.getTime() - NO_SHOW_GRACE_MS) } }, { projection: { _id: 1 } })
+    .limit(100)
+    .toArray();
+  for (const a of unopened) {
+    try {
+      await transition(a._id, 'NO_SHOW', { actorRole: 'system', reason: 'NOT_STARTED' });
+      missed++;
+    } catch {
+      /* the doctor opened it at the last moment; fine */
+    }
+  }
+  const forgotten = await col
+    .appointments()
+    .find({ status: 'IN_CONSULT', endAt: { $lt: new Date(now.getTime() - AUTO_COMPLETE_AFTER_MS) } }, { projection: { _id: 1 } })
+    .limit(100)
+    .toArray();
+  for (const a of forgotten) {
+    try {
+      await transition(a._id, 'COMPLETED', { actorRole: 'system', reason: 'AUTO_COMPLETED' });
+      completed++;
+    } catch {
+      /* completed meanwhile */
+    }
+  }
+  return { missed, completed };
 }

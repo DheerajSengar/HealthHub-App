@@ -7,6 +7,7 @@ Scope, flows, security model and phases: [docs/CHARTER.md](docs/CHARTER.md).
 contracts/events/      event schemas (no PHI in events)
 infra/                 docker-compose (MongoDB, RabbitMQ; the three services as images under --profile full)
 libs/eventbus/         event bus: MongoDB transport for dev, RabbitMQ transport for production
+libs/platform/         what every service shares: token checks, redacting logs, rate limits, HTTP hardening, health, shutdown
 services/identity/     accounts, RS256 tokens, rotating refresh tokens, JWKS
 services/scheduling/   doctors, slots, booking, state machine, outbox, payment-event consumer
 services/billing/      one payment per appointment, sandbox provider, refunds, outbox
@@ -41,8 +42,8 @@ Issues RS256 access tokens (15 min) and rotating refresh tokens (30 days); publi
 | Method | Path | Notes |
 |---|---|---|
 | POST | /v1/auth/register | always creates a **patient**; any `role` in the body is ignored |
-| POST | /v1/auth/login | uniform 401; 5 failures / 15 min per IP+email then 429 |
-| POST | /v1/auth/refresh | single-use rotation; reuse revokes the whole session |
+| POST | /v1/auth/login | uniform 401; 5 failures / 15 min per IP+email then 429; 30 failures / 15 min per IP across all emails |
+| POST | /v1/auth/refresh | single-use rotation; reuse revokes the whole session (a 20 s grace covers a phone that lost the reply and retries) |
 | POST | /v1/auth/logout | revokes the session |
 | GET | /v1/me | Bearer token |
 | GET, PUT | /v1/me/profile | name, optional mobile (Indian 10-digit; +91/91/0 forms are normalised), gender, birth year; in a PUT, omitted fields stay as they are and `null` clears an optional one (the app always sends all four) |
@@ -85,7 +86,9 @@ API (JWT bearer; roles `patient` / `doctor` / `admin`):
 | GET | /v1/appointments/mine | any |
 | POST | /v1/appointments/:id/cancel, /start, /complete | see source |
 
-`POST /v1/appointments` takes an optional `forMember: {id, name, relation}` (booking for a family member). It is stored as a **snapshot on the appointment**: Scheduling never reads Identity's data, and a later rename or delete of the family member does not rewrite history. The client supplies it, which can only mislabel the caller's own visit (the visit is still theirs and still billed to them). Names are kept **out of bus events** (tested), so Billing and other consumers never receive them. A retry with the same idempotency key returns the original booking.
+`POST /v1/appointments` takes an optional `forMember: {id, name, relation}` (booking for a family member). It is stored as a **snapshot on the appointment**: Scheduling never reads Identity's data, and a later rename or delete of the family member does not rewrite history. The client supplies it, which can only mislabel the caller's own visit (the visit is still theirs and still billed to them). Names are kept **out of bus events** (tested), so Billing and other consumers never receive them. A retry with the same idempotency key **and the same request** returns the original booking; the same key with a different request is a 422 `IDEMPOTENCY_KEY_REUSED`.
+
+Booking rules (all tested): at most 3 unpaid holds per account (`TOO_MANY_HOLDS`); one person cannot have two overlapping visits (`OVERLAPPING_APPOINTMENT`), though a parent can book two family members at the same time; bookings reach at most 60 days ahead; a doctor can start a visit from 10 minutes before until 15 minutes after its slot (`TOO_EARLY` / `TOO_LATE`). A sweep every 30 s expires unpaid holds, marks a confirmed visit nobody started as NO_SHOW (`AppointmentNoShow`, which Billing **refunds in full**, because the platform cannot tell who failed to turn up), and completes a visit left open for 6 hours.
 
 There is no confirm endpoint: an appointment becomes CONFIRMED only when Scheduling receives `PaymentReceived` from Billing, and EXPIRED when it receives `PaymentFailed`.
 
@@ -127,6 +130,16 @@ The only provider is a **sandbox**, enabled by `PAYMENTS_SANDBOX=1` and refused 
 - Paying a visit from the wallet takes the fee with the same lock that stops double card charges and does not use up a card attempt. If the hold ended while paying, the money is given back at once. If the server dies between taking the money and marking the payment paid, voiding the payment (hold expiry or cancel) gives the money back.
 - A payment is refunded to where the money came from: wallet-paid goes back to the wallet, online-paid goes back through the gateway (`PaymentRefunded.refundedTo`). Events (`WalletCredited`, `WalletDebited`) carry ids and amounts only.
 
+## Shared platform library (`libs/platform`)
+Every service gets the same behaviour from one tested place instead of three copies (15 tests):
+- **Tokens:** RS256 only, with issuer **and** audience mandatory. In production a service refuses to start without `JWT_ISSUER` and `JWKS_URL`.
+- **Errors:** one JSON shape; unexpected errors say "Something went wrong" and nothing else. Malformed JSON, oversized bodies (413) and bad ids are 4xx, never 500, and the reply never quotes the request back.
+- **Logs:** one line per event, JSON in production (`LOG_FORMAT`), with passwords, tokens and emails redacted.
+- **Limits:** a per-IP flood guard in every service (`IP_RATE_LIMIT_PER_MIN`, default 1200), on top of Identity's login and registration limits. They are in memory, so several instances of a service need a shared store (Redis) first. Behind a proxy set `TRUST_PROXY` to the number of proxies, otherwise every user shares one address.
+- **Health:** `/healthz` (the process is up) and `/readyz` (its database answers). **Shutdown:** stop taking requests, finish the running ones, then close the bus and the database, with a timeout.
+
+The library is consumed from `dist/`, so rebuild after editing it: `cd libs/platform && npm install && npm run build`.
+
 ## Design guarantees (all covered by tests)
 - One active booking per doctor slot via a partial unique index: 8 concurrent bookers, exactly 1 wins.
 - A state change and its event are one atomic single-document write (outbox); a relay publishes them in order, at-least-once, under a lease.
@@ -139,8 +152,10 @@ The only provider is a **sandbox**, enabled by `PAYMENTS_SANDBOX=1` and refused 
 Needs Node 20.12+ (for the built-in `.env` loader), a local MongoDB on 127.0.0.1:27017 (the dev stack only ever touches the four `careconnect_*` databases listed above), and Flutter.
 ```
 cd libs/eventbus && npm install && npm run build           # once, and after editing the library
+cd ../platform && npm install && npm run build            # same
 cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + seed data, bound to 127.0.0.1
 npm run e2e                                                # (second terminal) book, pay, decline, cancel, expire against the live stack
+npm run api:check                                          # (second terminal) 181 checks: every endpoint, bad input, other people's data, forged tokens, limits
 npm run db:report                                          # (second terminal) what each service stored, and that nothing is in the wrong database
 cd ../apps/patient_app
 flutter test                                               # 208 tests
@@ -159,8 +174,8 @@ docker compose -f infra/docker-compose.yml up -d mongo rabbitmq                 
 node infra/make-dev-key.js                                                      # once: throwaway Identity signing key into infra/.env (git-ignored)
 docker compose -f infra/docker-compose.yml --profile full up -d --build         # + Identity, Scheduling, Billing images (and the unused redis/minio/livekit extras)
 ```
-- **Build context is the repository root** (`context: ..`), because Scheduling and Billing depend on `libs/eventbus` (a `file:` dependency). Building from a service folder alone fails at `npm run build` with "Cannot find module '@careconnect/eventbus'". The Dockerfiles keep the repo's folder layout (`/app/libs/eventbus`, `/app/services/<name>`) so the lockfile link resolves unchanged. `.dockerignore` keeps `.env` files and `.dev-keys` (a private key) out of every image.
-- Images run as the unprivileged `node` user on `node:24-alpine`, in production mode, with a `/healthz` health check. Identity refuses to start in production without `IDENTITY_PRIVATE_KEY_PEM` (hence the helper). Billing runs in development mode in the compose file only, because the sandbox gateway is refused in production.
+- **Build context is the repository root** (`context: ..`), because the services depend on `libs/platform` and `libs/eventbus` (`file:` dependencies). Building from a service folder alone fails at `npm run build` with "Cannot find module '@careconnect/eventbus'". The Dockerfiles keep the repo's folder layout (`/app/libs/eventbus`, `/app/services/<name>`) so the lockfile link resolves unchanged. `.dockerignore` keeps `.env` files and `.dev-keys` (a private key) out of every image.
+- Images run as the unprivileged `node` user on `node:24-alpine`, in production mode, with a `/readyz` health check. Identity refuses to start in production without `IDENTITY_PRIVATE_KEY_PEM` (hence the helper). Billing runs in development mode in the compose file only, because the sandbox gateway is refused in production.
 - Services talk to RabbitMQ when `AMQP_URL` is set (compose does), to the Mongo bus otherwise. Each service has its own database on the one MongoDB, same names as the dev stack.
 - Everything is published on 127.0.0.1 only. This stack and the dev stack use the same ports: run one or the other. If a MongoDB already runs on this machine, set `MONGO_HOST_PORT` (for example 27018) in `infra/.env`.
 - **Status: the images have never been built by Docker** (not installed on the dev laptop; Windows needs WSL2, which is also not installed). What was checked instead: each Dockerfile's steps were replayed in the same folder layout with the same build-context exclusions (builds pass, production dependencies only, the event bus resolves); the resulting `dist` folders ran the seed and the whole 31-step `npm run e2e` against a throwaway MongoDB, Identity in production mode with a key, Billing in sandbox mode; the old layout was reproduced failing at the TypeScript build; the compose file parses and its Dockerfile paths resolve. Not proven: the Docker daemon itself (base image pull, layer caching, the health check, the compose networking) and anything over AMQP.
@@ -182,6 +197,7 @@ Five tabs: **Home** (greeting, search, next visit, health at a glance, doctors),
 - Built in phases from the reference app: **1 Wallet (done)**, then 2 lab-test ordering with home sample collection and a simulated tracking pipeline, 3 refer and earn, 4 notifications inbox and on-device medicine reminders, 5 splash and onboarding. Not planned until real accounts exist: phone-number OTP and Google sign-in (need an SMS provider and Google configuration), a real payment gateway, real lab partners, community, supplements, heart rate by camera, step counting, GPS. Anything that needs a real lab, courier or payment partner is a clearly labelled simulation.
 
 ## Status
-- Verified by automated tests: Scheduling 17 unit + 27 integration (incl. the 8-way booking race, the payment events and booking for a family member); Billing 11 unit + 66 integration (incl. concurrent pay, refunds, late payments, and the wallet: 20 simultaneous debits, idempotent top-ups, refund to wallet vs card, crash recovery); event bus 10; Identity 18 unit + 23 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Flutter 208 (API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member, wallet: top-up limits and retries, pay from wallet, stale-balance refresh).
+- Verified by automated tests: shared platform library 15; Scheduling 20 unit + 38 integration (incl. the 8-way booking race, the booking rules, the payment events and booking for a family member); Billing 11 unit + 69 integration (incl. concurrent pay, refunds, late payments, and the wallet: 20 simultaneous debits, idempotent top-ups, refund to wallet vs card, crash recovery); event bus 10; Identity 18 unit + 34 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Flutter 208 (API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member, wallet: top-up limits and retries, pay from wallet, stale-balance refresh).
+- Verified live with `npm run api:check`: 181 checks over HTTP against all three running services. The compiled services were also run in production mode (production dependencies only) through the seed and the e2e.
 - Verified live against the running stack (`npm run e2e`, 31 steps): book, payment created from the event, decline, retry, confirm via event, cancel and refund, three declines and expiry, slot freed; the wallet (top-up, same id twice adds once, declined top-up, pay from wallet, cancel refunds to the wallet, empty wallet refused with the shortfall, wallets private to their owner, using throwaway users so your own wallet is untouched); plus killing and restarting Billing mid-flow. The wallet screens, Add money, paying from the wallet and a cancel were also driven on a real phone.
 - Not yet run: the RabbitMQ transport (needs a broker; none on the dev laptop), the Docker images (fixed and replayed step by step without Docker, never built by Docker: see the Docker section), a real payment gateway and webhook, Notification/Video/Records/Prescription services, doctor app, CI.

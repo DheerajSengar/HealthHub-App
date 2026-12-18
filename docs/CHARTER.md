@@ -1,4 +1,4 @@
-﻿# CareConnect: Telehealth and Clinic Booking (Project Charter)
+# CareConnect: Telehealth and Clinic Booking (Project Charter)
 
 Working name: **CareConnect**. Status: finalised scope, v0.1.
 
@@ -80,7 +80,7 @@ sequenceDiagram
 ```
 
 ## 7. Appointment state machine
-`HELD â†’ CONFIRMED â†’ IN_CONSULT â†’ COMPLETED`; `HELD â†’ EXPIRED`; `CONFIRMED â†’ CANCELLED | NO_SHOW`. Implemented and unit-tested in `services/scheduling/src/domain`.
+`HELD → CONFIRMED → IN_CONSULT → COMPLETED`; `HELD → EXPIRED`; `CONFIRMED → CANCELLED | NO_SHOW`. Implemented and unit-tested in `services/scheduling/src/domain`.
 
 ## 8. Security, privacy and compliance (health data is the highest-risk category)
 - No PHI (diagnosis, drug names, free-text notes) in push payloads, logs, analytics or crash reports.
@@ -145,3 +145,10 @@ NestJS (TypeScript) services, MongoDB per service (database-per-service; a stand
 - **Migration:** `npm run db:split` copies the old shared database into the new ones without changing it (services stopped, existing target data never overwritten, counts verified). The old database is then an unused backup.
 - **Cost:** no cross-service queries, joins or shared transactions. That is the point: data a service needs from another arrives by event (for example Billing creates the payment record from `AppointmentHeld`) or over HTTP.
 
+## 16. ADR-005: one shared platform library and stricter launch rules
+- **Decision:** token checks, logging, rate limits, HTTP hardening, health checks and shutdown live in `libs/platform`, used by every service. Before, Scheduling and Billing each had their own copy of the token check, with the same weakness: the audience was never checked, and the issuer only when `JWT_ISSUER` happened to be set. It holds no business rules and no data access, so services stay independent.
+- **Fail closed:** a production service without its signing key, `JWT_ISSUER` or `JWKS_URL` does not start.
+- **An idempotency key belongs to one request.** Re-using it with a different slot or person is refused (422) instead of silently returning the earlier booking, which would have told the user the wrong visit was booked.
+- **Nobody starts the visit: full refund.** The platform cannot tell whether the doctor or the patient was missing, so it does not keep the money. A no-show fee would need attendance evidence (the video service) first.
+- **Overlap is per person, not per account,** so a parent can book two children at the same time with two doctors.
+- **Limits are in memory.** Correct for one instance of each service; several instances need Redis, and that is a launch task, not a hidden assumption.

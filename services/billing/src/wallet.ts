@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { errorFields } from '@careconnect/platform';
 import { PaymentError } from './errors';
 import { WalletDoc, col } from './infra';
+import { log } from './log';
 import { getProvider } from './provider';
 import {
   EntryKind,
@@ -185,7 +187,7 @@ export async function topUp(userId: string, body: { topupId?: unknown; amountMin
   try {
     charge = await provider.charge({ paymentId: key, attempt: 1, amountMinor: check.amountMinor, currency: WALLET_CURRENCY, simulate });
   } catch (e) {
-    console.error('payment provider error', e);
+    log.error('payment provider error', errorFields(e));
     throw new PaymentError(502, 'PROVIDER_ERROR', 'The payment service is unavailable. You were not charged; please try again.');
   }
   if (!charge.ok) throw new PaymentError(402, 'PAYMENT_DECLINED', 'Payment declined. No money was added.');

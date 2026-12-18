@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Collection, Db, MongoServerError } from 'mongodb';
-import { AuthError, ConflictError, ForbiddenError, ValidationError } from './errors';
+import { WindowLimiter } from '@careconnect/platform';
+import { AuthError, ConflictError, ForbiddenError, NotFoundError, RateLimitError, ValidationError } from './errors';
 import { burnVerifyTime, hashPassword, verifyPassword } from './passwords';
 import { RateLimiter } from './rate-limiter';
 import { ALL_ROLES, REFRESH_TTL_MS, Role, TokenService, hashRefreshToken, newRefreshToken, ACCESS_TTL_SEC } from './tokens';
@@ -67,13 +68,32 @@ export function validateName(raw: unknown): string {
 
 const toPublic = (u: UserDoc): PublicUser => ({ id: u._id, email: u.email, name: u.name, roles: u.roles });
 
+export interface UserServiceOptions {
+  /**
+   * A refresh token shown again within this long of its first use is treated as a RETRY (the reply with the new token
+   * was lost on a bad mobile connection), not as theft: it gets a fresh session and the person stays signed in.
+   * 0 = strict: any reuse ends the whole session family. Production default is set in main.ts (REFRESH_REUSE_GRACE_SEC).
+   */
+  reuseGraceMs?: number;
+  /** Wrong-password attempts from one network address across ALL accounts (slows down credential stuffing). */
+  ipFailureLimiter?: WindowLimiter;
+  /** Sign-ups from one network address (slows down bulk account creation; registration costs a memory-hard hash). */
+  registerLimiter?: WindowLimiter;
+}
+
 export class UserService {
   private readonly users: Collection<UserDoc>;
   private readonly refresh: Collection<RefreshDoc>;
+  private readonly graceMs: number;
+  private readonly ipFailures: WindowLimiter;
+  private readonly signUps: WindowLimiter;
 
-  constructor(db: Db, private readonly tokens: TokenService, private readonly limiter: RateLimiter) {
+  constructor(db: Db, private readonly tokens: TokenService, private readonly limiter: RateLimiter, opts: UserServiceOptions = {}) {
     this.users = db.collection<UserDoc>('users');
     this.refresh = db.collection<RefreshDoc>('refresh_tokens');
+    this.graceMs = opts.reuseGraceMs ?? 0;
+    this.ipFailures = opts.ipFailureLimiter ?? new WindowLimiter(30, 15 * 60_000);
+    this.signUps = opts.registerLimiter ?? new WindowLimiter(30, 60 * 60_000);
   }
 
   async ensureIndexes(): Promise<void> {
@@ -84,7 +104,11 @@ export class UserService {
   }
 
   /** Public sign-up. Always creates a PATIENT: doctor/admin accounts are created by an admin after verification. */
-  async register(email: unknown, password: unknown, name: unknown): Promise<Session> {
+  async register(email: unknown, password: unknown, name: unknown, ip?: string): Promise<Session> {
+    if (ip) {
+      const r = this.signUps.hit(ip);
+      if (!r.allowed) throw new RateLimitError(r.retryAfterSec);
+    }
     const user = await this.create(validateEmail(email), validatePassword(password), validateName(name), ['patient']);
     return this.issueSession(user);
   }
@@ -122,7 +146,9 @@ export class UserService {
     if (typeof emailRaw !== 'string' || typeof password !== 'string' || password.length > 128) throw new AuthError();
     const email = emailRaw.trim().toLowerCase();
     const key = `${ip}|${email}`;
-    this.limiter.check(key);
+    this.limiter.check(key); // this address against this account
+    const blocked = this.ipFailures.blocked(ip); // this address against ALL accounts: checked before any expensive hashing
+    if (blocked.blocked) throw new RateLimitError(blocked.retryAfterSec);
 
     const user = await this.users.findOne({ email });
     let ok = false;
@@ -131,6 +157,7 @@ export class UserService {
 
     if (!user || !ok || user.status !== 'active') {
       this.limiter.fail(key);
+      this.ipFailures.hit(ip);
       throw new AuthError();
     }
     this.limiter.reset(key);
@@ -149,8 +176,14 @@ export class UserService {
       { $set: { usedAt: new Date() } },
     );
     if (!claimed) {
-      await this.revokeFamily(doc.familyId); // reuse detected
-      throw new AuthError();
+      // Already used. Read it again (it may have been claimed a moment ago by an identical, concurrent request) and decide:
+      // a retry right after the first use is normal on a flaky connection; a reuse long after is theft or a bug.
+      const fresh = await this.refresh.findOne({ _id: hash });
+      const justUsed = !!fresh && !fresh.revokedAt && !!fresh.usedAt && Date.now() - fresh.usedAt.getTime() <= this.graceMs;
+      if (!justUsed) {
+        await this.revokeFamily(doc.familyId); // reuse detected
+        throw new AuthError();
+      }
     }
     const user = await this.users.findOne({ _id: doc.userId });
     if (!user || user.status !== 'active') {
@@ -173,7 +206,8 @@ export class UserService {
   }
 
   async setStatus(userId: string, status: 'active' | 'disabled'): Promise<void> {
-    await this.users.updateOne({ _id: userId }, { $set: { status, updatedAt: new Date() } });
+    const r = await this.users.updateOne({ _id: userId }, { $set: { status, updatedAt: new Date() } });
+    if (r.matchedCount === 0) throw new NotFoundError('User not found');
     if (status === 'disabled') await this.refresh.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: new Date() } });
   }
 

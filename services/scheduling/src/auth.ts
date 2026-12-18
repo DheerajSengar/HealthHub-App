@@ -1,17 +1,14 @@
 import { CanActivate, ExecutionContext, Inject, Injectable, SetMetadata, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { config } from './infra';
+import { AuthFailure, AuthUser, Role, authConfigFromEnv, createTokenVerifier } from '@careconnect/platform';
 
-export type Role = 'patient' | 'doctor' | 'admin';
-export interface AuthUser {
-  id: string;
-  roles: Role[];
-}
+export type { AuthUser, Role };
 
 export const Roles = (...roles: Role[]) => SetMetadata('roles', roles);
 
-const jwks = createRemoteJWKSet(new URL(config.jwksUrl));
+// One verifier for the process. It checks signature, expiry, issuer AND audience against Identity's published keys
+// (shared library, so every service applies exactly the same rules).
+const verifier = createTokenVerifier(authConfigFromEnv());
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -20,25 +17,17 @@ export class AuthGuard implements CanActivate {
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const req = ctx.switchToHttp().getRequest();
-    const header: string | undefined = req.headers['authorization'];
-    if (!header?.startsWith('Bearer ')) throw new UnauthorizedException();
-
-    let payload: Record<string, any>;
+    let user: AuthUser;
     try {
-      // Signature, expiry and issuer are verified against the identity provider's published keys.
-      ({ payload } = await jwtVerify(header.slice(7), jwks, process.env.JWT_ISSUER ? { issuer: process.env.JWT_ISSUER } : {}));
-    } catch {
-      throw new UnauthorizedException();
+      user = await verifier.fromHeader(req.headers['authorization']);
+    } catch (e) {
+      if (e instanceof AuthFailure) throw new UnauthorizedException();
+      throw e;
     }
-    if (!payload.sub) throw new UnauthorizedException();
-
-    const roles = ((payload.realm_access?.roles as string[]) ?? []).filter((r): r is Role =>
-      ['patient', 'doctor', 'admin'].includes(r),
-    );
     const required = this.reflector.get<Role[] | undefined>('roles', ctx.getHandler());
-    if (required?.length && !required.some((r) => roles.includes(r))) throw new ForbiddenException();
+    if (required?.length && !required.some((r) => user.roles.includes(r))) throw new ForbiddenException();
 
-    req.user = { id: payload.sub, roles } satisfies AuthUser;
+    req.user = user;
     return true;
   }
 }

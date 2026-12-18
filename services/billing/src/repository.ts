@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Envelope, NonRetryableError } from '@careconnect/eventbus';
+import { errorFields } from '@careconnect/platform';
+import { log } from './log';
 import { MAX_ATTEMPTS, PaymentStatus, checkPayable, onAppointmentClosed } from './domain/payment';
 import { PaymentError } from './errors';
 import { PaymentDoc, col, newEvent } from './infra';
@@ -244,7 +246,7 @@ export async function pay(patientId: string, appointmentId: string, simulate?: '
     });
   } catch (e) {
     await col.payments().updateOne({ _id: claimed._id }, { $set: { chargeLockUntil: null } });
-    console.error('payment provider error', e);
+    log.error('payment provider error', errorFields(e));
     throw new PaymentError(502, 'PROVIDER_ERROR', 'The payment service is unavailable. You were not charged; please try again.');
   }
 

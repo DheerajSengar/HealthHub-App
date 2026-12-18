@@ -17,9 +17,11 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { clientErrorOf, errorFields, safeMessage } from '@careconnect/platform';
 import { AuthGuard, AuthUser, Roles } from './auth';
+import { log } from './log';
 import * as repo from './repository';
-import { IllegalTransitionError } from './domain/appointment';
+import { IllegalTransitionError, MAX_FEE_MINOR, withinBookingHorizon } from './domain/appointment';
 import { AvailabilityRule } from './domain/slots';
 import { parseForMember } from './domain/for-member';
 
@@ -35,12 +37,21 @@ export class DomainErrorFilter implements ExceptionFilter {
     if (e instanceof HttpException) {
       status = e.getStatus();
       code = 'HTTP_' + status;
-      message = e.message;
+      message = safeMessage(status, e.message);
     } else if (e instanceof repo.NotFoundError) [status, code, message] = [404, 'NOT_FOUND', e.message];
     else if (e instanceof repo.SlotUnavailableError) [status, code, message] = [409, 'SLOT_UNAVAILABLE', e.message];
     else if (e instanceof repo.ForbiddenError) [status, code, message] = [403, 'FORBIDDEN', e.message];
     else if (e instanceof IllegalTransitionError) [status, code, message] = [409, 'ILLEGAL_TRANSITION', e.message];
-    else console.error(e);
+    else if (e instanceof repo.IdempotencyMismatchError) [status, code, message] = [422, 'IDEMPOTENCY_KEY_REUSED', e.message];
+    else if (e instanceof repo.TooManyHoldsError) [status, code, message] = [409, 'TOO_MANY_HOLDS', e.message];
+    else if (e instanceof repo.OverlapError) [status, code, message] = [409, 'OVERLAPPING_APPOINTMENT', e.message];
+    else if (e instanceof repo.VisitWindowError) [status, code, message] = [409, e.code, e.message];
+    else {
+      // Problems the HTTP layer reports about the request itself (too large, not JSON...) are the client's, not ours.
+      const client = clientErrorOf(e);
+      if (client) ({ status, code, message } = client);
+      else log.error('unhandled error', errorFields(e));
+    }
 
     res.status(status).json({ code, message });
   }
@@ -85,7 +96,7 @@ export class AppointmentsController {
           Number.isInteger(r.endMinute) && r.endMinute > r.startMinute && r.endMinute <= 1440 &&
           Number.isInteger(r.slotMinutes) && r.slotMinutes >= 5 && r.slotMinutes <= 120,
       ) &&
-      Number.isInteger(body.feeMinor) && body.feeMinor >= 0 &&
+      Number.isInteger(body.feeMinor) && body.feeMinor >= 0 && body.feeMinor <= MAX_FEE_MINOR &&
       Number.isInteger(body.tzOffsetMin) && Math.abs(body.tzOffsetMin) <= 840;
     if (!ok) throw new BadRequestException('Invalid availability');
     await repo.setAvailability(
@@ -108,6 +119,7 @@ export class AppointmentsController {
     if (!key || key.length < 8 || key.length > 100) throw new BadRequestException('Idempotency-Key header required (8-100 chars)');
     const startAt = new Date(body?.startAt ?? '');
     if (!body?.doctorId || Number.isNaN(startAt.getTime())) throw new BadRequestException('doctorId and startAt required');
+    if (!withinBookingHorizon(startAt, new Date())) throw new BadRequestException('Bookings open up to 60 days ahead');
     let forMember;
     try {
       forMember = parseForMember(body.forMember);

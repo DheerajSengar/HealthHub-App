@@ -3,8 +3,10 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { Module } from '@nestjs/common';
 import { createBusFromEnv } from '@careconnect/eventbus';
+import { corsOrigin, errorFields, hardenExpress, installShutdown, ipFloodGuard, mountHealth } from '@careconnect/platform';
 import { BILLING_EVENT_TYPES, handleAppointmentEvent } from './events';
-import { config, connectDb, startOutboxRelay } from './infra';
+import { client, config, connectDb, startOutboxRelay } from './infra';
+import { log } from './log';
 import { PaymentErrorFilter, PaymentsController, WalletController } from './payments.controller';
 import { sandboxEnabled } from './provider';
 
@@ -17,33 +19,40 @@ async function bootstrap() {
   // Subscribe BEFORE serving traffic: events published while this service is down are kept for it, but only
   // once its subscription exists.
   const bus = await createBusFromEnv();
+  let stopRelay = () => {};
   if (bus) {
     await bus.subscribe('billing', BILLING_EVENT_TYPES, handleAppointmentEvent);
-    startOutboxRelay(bus);
+    stopRelay = startOutboxRelay(bus);
   } else {
-    console.warn('[billing] EVENT_BUS=none: no payments will be created from bookings');
+    log.warn('EVENT_BUS=none: no payments will be created from bookings');
   }
-  console.log(sandboxEnabled() ? '[billing] SANDBOX payments enabled (no real money)' : '[billing] no payment provider: pay endpoint returns 501');
+  log.info(sandboxEnabled() ? 'SANDBOX payments enabled (no real money)' : 'no payment provider: pay endpoint returns 501');
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
+  const http = app.getHttpAdapter().getInstance();
+  hardenExpress(http, { service: 'billing', log });
+  // A coarse flood guard per address; real per-account limits live with their routes.
+  http.use(ipFloodGuard(Number(process.env.IP_RATE_LIMIT_PER_MIN ?? 1200), 60_000));
   app.useGlobalFilters(new PaymentErrorFilter());
-  app.enableShutdownHooks();
-  app.getHttpAdapter().getInstance().disable('x-powered-by');
+  app.enableCors({ origin: corsOrigin(), methods: ['GET', 'POST'], allowedHeaders: ['Content-Type', 'Authorization'] });
+  mountHealth(http, () => client.db(config.mongoDb).command({ ping: 1 }));
 
-  const allowed = (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  const dev = process.env.NODE_ENV !== 'production';
-  app.enableCors({
-    origin: (origin, cb) => cb(null, !origin || allowed.includes(origin) || (dev && /^http:\/\/localhost:\d+$/.test(origin))),
-    methods: ['GET', 'POST'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  });
-
-  app.getHttpAdapter().get('/healthz', (_req: unknown, res: { json: (b: unknown) => void }) => res.json({ ok: true }));
   await app.listen(config.port, config.host);
-  console.log(`billing listening on ${config.host}:${config.port}, database ${config.mongoDb}`);
+  log.info('listening', { host: config.host, port: config.port, database: config.mongoDb });
+
+  // Stop taking requests first, then the background work, then the connections (in that order).
+  installShutdown(
+    [
+      { name: 'http', close: () => app.close() },
+      { name: 'outbox relay', close: () => stopRelay() },
+      { name: 'event bus', close: () => bus?.close() },
+      { name: 'database', close: () => client.close() },
+    ],
+    log,
+  );
 }
 
 bootstrap().catch((e) => {
-  console.error(e);
+  log.error('failed to start', errorFields(e));
   process.exit(1);
 });

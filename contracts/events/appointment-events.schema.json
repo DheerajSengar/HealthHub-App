@@ -7,7 +7,7 @@
   "properties": {
     "eventId": { "type": "string", "format": "uuid" },
     "type": {
-      "enum": ["AppointmentHeld", "AppointmentConfirmed", "AppointmentCancelled", "AppointmentExpired"]
+      "enum": ["AppointmentHeld", "AppointmentConfirmed", "AppointmentCancelled", "AppointmentExpired", "AppointmentNoShow"]
     },
     "version": { "const": 1 },
     "occurredAt": { "type": "string", "format": "date-time" },
@@ -23,7 +23,7 @@
         "endAt": { "type": "string", "format": "date-time" },
         "feeMinor": { "type": "integer", "description": "Amount in minor units (paise)" },
         "currency": { "type": "string" },
-        "reason": { "type": "string", "description": "Only for cancel/expire; a code, never free text" },
+        "reason": { "type": "string", "description": "Only for cancel/expire/no-show; a code, never free text (e.g. USER_CANCELLED, HOLD_TIMEOUT, BOOKING_RULE, NOT_STARTED)" },
         "holdTtlMs": { "type": "integer", "description": "AppointmentHeld only: how long the slot is held for payment" }
       }
     }

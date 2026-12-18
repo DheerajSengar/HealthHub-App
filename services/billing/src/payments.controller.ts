@@ -16,7 +16,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { clientErrorOf, errorFields, safeMessage } from '@careconnect/platform';
 import { AuthGuard, AuthUser, Roles } from './auth';
+import { log } from './log';
 import * as repo from './repository';
 import * as wallet from './wallet';
 
@@ -30,10 +32,16 @@ export class PaymentErrorFilter implements ExceptionFilter {
       return;
     }
     if (e instanceof HttpException) {
-      res.status(e.getStatus()).json({ code: 'HTTP_' + e.getStatus(), message: e.message });
+      res.status(e.getStatus()).json({ code: 'HTTP_' + e.getStatus(), message: safeMessage(e.getStatus(), e.message) });
       return;
     }
-    console.error(e);
+    // Problems the HTTP layer reports about the request itself (too large, not JSON...) are the client's, not ours.
+    const client = clientErrorOf(e);
+    if (client) {
+      res.status(client.status).json({ code: client.code, message: client.message });
+      return;
+    }
+    log.error('unhandled error', errorFields(e));
     res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ code: 'INTERNAL', message: 'Something went wrong' });
   }
 }

@@ -9,10 +9,11 @@
     "dev": "tsx watch src/main.ts",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:int": "tsx --test test/scheduling.int.test.ts test/http.int.test.ts"
+    "test:int": "tsx --test test/scheduling.int.test.ts test/http.int.test.ts test/rules.int.test.ts"
   },
   "dependencies": {
     "@careconnect/eventbus": "file:../../libs/eventbus",
+    "@careconnect/platform": "file:../../libs/platform",
     "@nestjs/common": "^10.4.0",
     "@nestjs/core": "^10.4.0",
     "@nestjs/platform-express": "^10.4.0",

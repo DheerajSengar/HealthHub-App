@@ -219,10 +219,14 @@ test('booking for a family member stores a snapshot, validates it, and keeps nam
   const appt = await res.json();
   assert.deepEqual(appt.forMember, { id: m.id, name: 'Meera Rao', relation: 'parent' });
 
-  // A retry returns the original booking, whatever the retry body says.
-  const again = await (await call('POST', '/v1/appointments', p9, body, { 'idempotency-key': 'key-pat9-member' })).json();
+  // An identical retry (a lost reply) returns the original booking...
+  const again = await (await call('POST', '/v1/appointments', p9, { ...body, forMember: m }, { 'idempotency-key': 'key-pat9-member' })).json();
   assert.equal(again.id, appt.id);
   assert.equal(again.forMember.name, 'Meera Rao');
+  // ...but the same key for a DIFFERENT booking is a client mistake, not something to answer with the old booking.
+  const differs = await call('POST', '/v1/appointments', p9, body, { 'idempotency-key': 'key-pat9-member' });
+  assert.equal(differs.status, 422);
+  assert.equal((await differs.json()).code, 'IDEMPOTENCY_KEY_REUSED');
 
   const listed = (await (await call('GET', '/v1/appointments/mine', p9)).json()).appointments.find((a: { id: string }) => a.id === appt.id);
   assert.equal(listed.forMember.relation, 'parent');

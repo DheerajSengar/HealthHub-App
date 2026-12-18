@@ -24,6 +24,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
+import { clientErrorOf, corsOrigin, createLogger, errorFields, hardenExpress, ipFloodGuard, mountHealth, safeMessage } from '@careconnect/platform';
 import { AuthError, ConflictError, ForbiddenError, NotFoundError, RateLimitError, ValidationError } from './errors';
 import { ProfileService } from './profile';
 import { Role, TokenService } from './tokens';
@@ -35,6 +36,7 @@ export interface Services {
   profile: ProfileService;
 }
 const SERVICES = 'SERVICES';
+export const log = createLogger('identity');
 
 const Roles = (...roles: Role[]) => SetMetadata('roles', roles);
 
@@ -84,8 +86,13 @@ class ErrorFilter implements ExceptionFilter {
     else if (e instanceof RateLimitError) {
       [status, code, message] = [429, 'RATE_LIMITED', 'Too many attempts, try again later'];
       res.set('Retry-After', String(e.retryAfterSec));
-    } else if (e instanceof HttpException) [status, code, message] = [e.getStatus(), 'HTTP_' + e.getStatus(), e.message];
-    else console.error(e);
+    } else if (e instanceof HttpException) [status, code, message] = [e.getStatus(), 'HTTP_' + e.getStatus(), safeMessage(e.getStatus(), e.message)];
+    else {
+      // Problems the HTTP layer reports about the request itself (too large, not JSON...) are the client's, not ours.
+      const client = clientErrorOf(e);
+      if (client) ({ status, code, message } = client);
+      else log.error('unhandled error', errorFields(e));
+    }
     res.set('Cache-Control', 'no-store');
     res.status(status).json({ code, message });
   }
@@ -102,17 +109,12 @@ class IdentityController {
     return this.s.tokens.jwks();
   }
 
-  @Get('healthz')
-  health() {
-    return { ok: true };
-  }
-
   @Post('v1/auth/register')
   @HttpCode(201)
   @Header('Cache-Control', 'no-store')
-  register(@Body() body: Record<string, unknown>) {
+  register(@Body() body: Record<string, unknown>, @Req() req: AuthedRequest) {
     // Any "role" field in the body is ignored on purpose.
-    return this.s.users.register(body?.email, body?.password, body?.name);
+    return this.s.users.register(body?.email, body?.password, body?.name, req.ip ?? 'unknown');
   }
 
   @Post('v1/auth/login')
@@ -244,7 +246,12 @@ class IdentityController {
   }
 }
 
-export async function createApp(services: Services) {
+export interface AppOptions {
+  /** Answers /readyz: resolves when the database is reachable. Defaults to "always ready" (tests without a database check). */
+  ready?: () => Promise<unknown>;
+}
+
+export async function createApp(services: Services, opts: AppOptions = {}) {
   @Module({
     controllers: [IdentityController],
     providers: [{ provide: SERVICES, useValue: services }, AuthGuard],
@@ -252,16 +259,16 @@ export async function createApp(services: Services) {
   class IdentityModule {}
 
   const app = await NestFactory.create(IdentityModule, { logger: ['error', 'warn'] });
+  const http = app.getHttpAdapter().getInstance();
+  hardenExpress(http, { service: 'identity', log });
+  // A coarse flood guard per address; the real limits (sign-in failures, sign-ups) are tighter and live with their routes.
+  http.use(ipFloodGuard(Number(process.env.IP_RATE_LIMIT_PER_MIN ?? 1200), 60_000));
   app.useGlobalFilters(new ErrorFilter());
-  app.getHttpAdapter().getInstance().disable('x-powered-by');
-
-  // CORS: explicit allow-list; in non-production, any localhost port (Flutter web dev server picks random ports).
-  const allowed = (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  const dev = process.env.NODE_ENV !== 'production';
   app.enableCors({
-    origin: (origin, cb) => cb(null, !origin || allowed.includes(origin) || (dev && /^http:\/\/localhost:\d+$/.test(origin))),
+    origin: corsOrigin(),
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
     allowedHeaders: ['Content-Type', 'Authorization'],
   });
+  mountHealth(http, opts.ready ?? (async () => undefined));
   return app;
 }

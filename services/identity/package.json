@@ -8,10 +8,11 @@
     "start": "node dist/main.js",
     "dev": "tsx watch src/main.ts",
     "test": "tsx --test \"src/**/*.test.ts\"",
-    "test:int": "tsx --test test/identity.int.test.ts test/profile.int.test.ts",
+    "test:int": "tsx --test test/identity.int.test.ts test/profile.int.test.ts test/hardening.int.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@careconnect/platform": "file:../../libs/platform",
     "@nestjs/common": "^10.4.0",
     "@nestjs/core": "^10.4.0",
     "@nestjs/platform-express": "^10.4.0",

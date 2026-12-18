@@ -1,7 +1,9 @@
 import { Collection, Db, MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import type { Envelope, EventBus } from '@careconnect/eventbus';
+import { errorFields } from '@careconnect/platform';
 import { PaymentStatus } from './domain/payment';
+import { log } from './log';
 import type { EntryKind } from './domain/wallet';
 
 export const config = {
@@ -161,7 +163,7 @@ export function startOutboxRelay(bus: EventBus, intervalMs = 1000): () => void {
     try {
       await relayOnce((e) => bus.publish(e));
     } catch (e) {
-      console.error('outbox relay error', e);
+      log.error('outbox relay failed', errorFields(e));
     } finally {
       running = false;
     }
