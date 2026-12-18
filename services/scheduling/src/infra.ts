@@ -9,7 +9,7 @@ export const config = {
   host: process.env.HOST ?? '0.0.0.0',
   // Works on a standalone MongoDB: no transactions are used (see "events on the document" below).
   mongoUrl: process.env.MONGO_URL ?? 'mongodb://127.0.0.1:27017/?directConnection=true',
-  mongoDb: process.env.MONGO_DB ?? 'scheduling',
+  mongoDb: process.env.MONGO_DB ?? 'careconnect_scheduling', // this service's own database
   jwksUrl: process.env.JWKS_URL ?? 'http://localhost:3002/.well-known/jwks.json',
 };
 

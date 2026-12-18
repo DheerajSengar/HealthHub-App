@@ -15,14 +15,25 @@ apps/patient_app/     Flutter patient app (Riverpod, go_router, Dio)
 ```
 
 ## Database: MongoDB (browse it with MongoDB Compass)
-Production rule: each service owns its own database. In the local dev stack both services share one database (default `Careconnect`) with separate collections. No transactions are used, so a plain standalone MongoDB is enough (the outbox event is written inside the same appointment document, and a single-document write is atomic).
+**Database per service, the same in dev and production.** Each service owns one database and nothing else reads or writes it; services only talk through HTTP and events. The event bus stands in for a message broker (RabbitMQ in production), so it is shared infrastructure with a database of its own. No transactions are used, so a plain standalone MongoDB is enough (the outbox event is written inside the same document as the state change, and a single-document write is atomic).
+
+| Owner | Database | Collections |
+|---|---|---|
+| Identity | `careconnect_identity` | `users`, `refresh_tokens`, `profile_members`, `profile_addresses` |
+| Scheduling | `careconnect_scheduling` | `appointments` (events wait in its `pendingEvents` array until the relay publishes them), `doctor_settings`, `processed_events` |
+| Billing | `careconnect_billing` | `payments`, `wallets` |
+| Event bus | `careconnect_bus` | `bus_subscriptions`, `bus_deliveries` |
 
 - Start: `docker compose -f infra/docker-compose.yml up -d mongo rabbitmq`
-- Compass connection string: `mongodb://localhost:27017/?directConnection=true`
-- No Docker? Use a MongoDB you already run locally (the dev stack below does exactly that) or a free Atlas cluster, and set `MONGO_URL` / `MONGO_DB`.
+- Compass connection string: `mongodb://localhost:27017/?directConnection=true`. Open the four `careconnect_*` databases and press refresh. Indexes are created on startup.
+- No Docker? Use a MongoDB you already run locally (the dev stack below does exactly that) or a free Atlas cluster, and set `MONGO_URL` / `MONGO_DB` in that service's `.env`.
 - Needs MongoDB 6.0+ (partial unique index with `$in` is what prevents double booking).
 
-Collections: `users`, `refresh_tokens`, `profile_members`, `profile_addresses` (Identity); `doctor_settings`, `appointments` (events wait in its `pendingEvents` array until the relay publishes them), `processed_events` (Scheduling). Indexes are created on startup. In Compass: connect to your local server, open the `Careconnect` database, press refresh.
+**One settings file per service.** `services/<name>/.env` (copied from the committed `.env.example` the first time the dev stack starts; the real `.env` is git-ignored) holds that service's port, database, token settings and, for Scheduling and Billing, the event bus. A service reads only its own file, and a real environment variable always wins over the file, which is how production is configured (no file there). Secrets never go in the `.example`.
+
+Two helper scripts in `dev/` (both refuse a non-local MongoDB):
+- `npm run db:report`: read-only. Lists every collection and its document count per database and fails if a service database holds another service's collection.
+- `npm run db:split`: one-off, for data created before the split. Copies the old shared `Careconnect` database into the four new ones (services must be stopped; the old database is only read, a collection that already has data is never overwritten). Afterwards `Careconnect` is an unused backup that you can drop in Compass.
 
 ## Identity service (port 3002)
 Issues RS256 access tokens (15 min) and rotating refresh tokens (30 days); publishes its public keys at `/.well-known/jwks.json`, which other services verify against (no shared secret).
@@ -125,11 +136,12 @@ The only provider is a **sandbox**, enabled by `PAYMENTS_SANDBOX=1` and refused 
 - Booking retries are idempotent; unpaid holds expire after 10 minutes.
 
 ## Run everything locally (no Docker)
-Needs Node 20+, a local MongoDB on 127.0.0.1:27017 (it only ever touches the `Careconnect` database), and Flutter.
+Needs Node 20.12+ (for the built-in `.env` loader), a local MongoDB on 127.0.0.1:27017 (the dev stack only ever touches the four `careconnect_*` databases listed above), and Flutter.
 ```
 cd libs/eventbus && npm install && npm run build           # once, and after editing the library
 cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + seed data, bound to 127.0.0.1
 npm run e2e                                                # (second terminal) book, pay, decline, cancel, expire against the live stack
+npm run db:report                                          # (second terminal) what each service stored, and that nothing is in the wrong database
 cd ../apps/patient_app
 flutter test                                               # 208 tests
 adb reverse tcp:3001 tcp:3001                              # so the phone's localhost reaches this laptop
@@ -156,6 +168,6 @@ Five tabs: **Home** (greeting, search, next visit, health at a glance, doctors),
 - Built in phases from the reference app: **1 Wallet (done)**, then 2 lab-test ordering with home sample collection and a simulated tracking pipeline, 3 refer and earn, 4 notifications inbox and on-device medicine reminders, 5 splash and onboarding. Not planned until real accounts exist: phone-number OTP and Google sign-in (need an SMS provider and Google configuration), a real payment gateway, real lab partners, community, supplements, heart rate by camera, step counting, GPS. Anything that needs a real lab, courier or payment partner is a clearly labelled simulation.
 
 ## Status
-- Verified by automated tests: Scheduling 15 unit + 27 integration (incl. the 8-way booking race, the payment events and booking for a family member); Billing 9 unit + 66 integration (incl. concurrent pay, refunds, late payments, and the wallet: 20 simultaneous debits, idempotent top-ups, refund to wallet vs card, crash recovery); event bus 10; Identity 16 unit + 23 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Flutter 208 (API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member, wallet: top-up limits and retries, pay from wallet, stale-balance refresh).
+- Verified by automated tests: Scheduling 17 unit + 27 integration (incl. the 8-way booking race, the payment events and booking for a family member); Billing 11 unit + 66 integration (incl. concurrent pay, refunds, late payments, and the wallet: 20 simultaneous debits, idempotent top-ups, refund to wallet vs card, crash recovery); event bus 10; Identity 18 unit + 23 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Flutter 208 (API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member, wallet: top-up limits and retries, pay from wallet, stale-balance refresh).
 - Verified live against the running stack (`npm run e2e`, 31 steps): book, payment created from the event, decline, retry, confirm via event, cancel and refund, three declines and expiry, slot freed; the wallet (top-up, same id twice adds once, declined top-up, pay from wallet, cancel refunds to the wallet, empty wallet refused with the shortfall, wallets private to their owner, using throwaway users so your own wallet is untouched); plus killing and restarting Billing mid-flow. The wallet screens, Add money, paying from the wallet and a cancel were also driven on a real phone.
 - Not yet run: the RabbitMQ transport (needs a broker; Docker is not installed here), the Docker images of Scheduling and Billing (their Dockerfiles do not yet copy `libs/eventbus`), a real payment gateway and webhook, Notification/Video/Records/Prescription services, doctor app, CI.

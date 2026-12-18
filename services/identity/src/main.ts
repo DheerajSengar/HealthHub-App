@@ -1,3 +1,4 @@
+import './load-env'; // first: this service's own .env, before anything reads its settings
 import { MongoClient } from 'mongodb';
 import { loadSigningKey } from './keys';
 import { RateLimiter } from './rate-limiter';
@@ -11,7 +12,10 @@ async function bootstrap() {
   const issuer = process.env.JWT_ISSUER ?? `http://localhost:${port}`;
   const client = new MongoClient(process.env.MONGO_URL ?? 'mongodb://localhost:27017/?directConnection=true');
   await client.connect();
-  const db = client.db(process.env.MONGO_DB ?? 'identity');
+  // Identity owns its own database; no other service reads or writes it. The prefix keeps it apart from other
+  // projects that may share the same MongoDB server.
+  const dbName = process.env.MONGO_DB ?? 'careconnect_identity';
+  const db = client.db(dbName);
 
   const tokens = new TokenService(await loadSigningKey(), issuer);
   const users = new UserService(db, tokens, new RateLimiter());
@@ -31,7 +35,7 @@ async function bootstrap() {
   app.enableShutdownHooks();
   const host = process.env.HOST ?? '0.0.0.0';
   await app.listen(port, host);
-  console.log(`identity listening on ${host}:${port}, issuer ${issuer}`);
+  console.log(`identity listening on ${host}:${port}, issuer ${issuer}, database ${dbName}`);
 }
 
 bootstrap().catch((e) => {

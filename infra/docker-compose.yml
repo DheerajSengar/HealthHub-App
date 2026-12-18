@@ -62,7 +62,7 @@ services:
     environment:
       PORT: 3002
       MONGO_URL: mongodb://mongo:27017/?directConnection=true
-      MONGO_DB: identity
+      MONGO_DB: careconnect_identity
       JWT_ISSUER: http://identity:3002
       # Dev only. In real environments inject the key from a secret manager.
       # IDENTITY_PRIVATE_KEY_PEM: set via environment, never committed
@@ -78,7 +78,7 @@ services:
       PORT: 3001
       JWT_ISSUER: http://identity:3002
       MONGO_URL: mongodb://mongo:27017/?directConnection=true
-      MONGO_DB: scheduling
+      MONGO_DB: careconnect_scheduling
       AMQP_URL: amqp://careconnect:dev_only_password@rabbitmq:5672
       JWKS_URL: http://identity:3002/.well-known/jwks.json
     ports: ["3001:3001"]

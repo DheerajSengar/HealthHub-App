@@ -1,3 +1,4 @@
+import './load-env'; // first: this service's own .env, before anything reads its settings
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { Module } from '@nestjs/common';
@@ -39,7 +40,7 @@ async function bootstrap() {
 
   app.getHttpAdapter().get('/healthz', (_req: unknown, res: { json: (b: unknown) => void }) => res.json({ ok: true }));
   await app.listen(config.port, config.host);
-  console.log(`billing listening on ${config.host}:${config.port}`);
+  console.log(`billing listening on ${config.host}:${config.port}, database ${config.mongoDb}`);
 }
 
 bootstrap().catch((e) => {

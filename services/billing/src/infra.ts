@@ -8,7 +8,7 @@ export const config = {
   port: Number(process.env.PORT ?? 3003),
   host: process.env.HOST ?? '0.0.0.0',
   mongoUrl: process.env.MONGO_URL ?? 'mongodb://127.0.0.1:27017/?directConnection=true',
-  mongoDb: process.env.MONGO_DB ?? 'billing',
+  mongoDb: process.env.MONGO_DB ?? 'careconnect_billing', // this service's own database
   jwksUrl: process.env.JWKS_URL ?? 'http://localhost:3002/.well-known/jwks.json',
 };
 

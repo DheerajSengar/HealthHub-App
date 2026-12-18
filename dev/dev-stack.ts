@@ -1,23 +1,26 @@
 // DEV ONLY: starts Identity + Scheduling + Billing against YOUR local MongoDB, then seeds demo data.
 // No Docker, no replica set needed (the services use no transactions). Everything binds to 127.0.0.1.
 //
-// Data goes ONLY into the database named by MONGO_DB (default "Careconnect"); other databases on the server
-// are never touched. Browse it in Compass: connect to your local server and open the Careconnect database.
-// From a phone use `adb reverse tcp:3001 tcp:3001` and `adb reverse tcp:3002 tcp:3002`.
+// Microservice layout: every service has its OWN settings file (services/<name>/.env, created from .env.example
+// the first time) and its OWN database; the event bus has a database of its own too. Other databases on the server
+// are never touched. Browse them in Compass: careconnect_identity, careconnect_scheduling, careconnect_billing,
+// careconnect_bus. `npm run db:report` checks that each one only holds its own service's data.
+// From a phone use `adb reverse tcp:3001 tcp:3001` (and 3002, 3003).
 import { ChildProcess, spawn } from 'node:child_process';
-import { join, resolve } from 'node:path';
 import { ADMIN_EMAIL, DEV_PASSWORD, seed } from './seed';
+import { SERVICE_NAMES, ServiceName, assertLocal, ensureEnvFile, readServiceEnv, resolveTargets, serviceDir } from './layout';
 
-const root = resolve(__dirname, '..');
 const children: ChildProcess[] = [];
 
-const MONGO_URL = process.env.MONGO_URL ?? 'mongodb://127.0.0.1:27017/?directConnection=true';
-const MONGO_DB = process.env.MONGO_DB ?? 'Careconnect';
+function start(name: ServiceName, extra: Record<string, string> = {}) {
+  // The service loads its own .env. A variable inherited from the shell would beat that file, so drop the ones the
+  // file sets: what runs is exactly what services/<name>/.env says.
+  const inherited: Record<string, string | undefined> = { ...process.env };
+  for (const key of Object.keys(readServiceEnv(name))) delete inherited[key];
 
-function start(name: string, cwd: string, env: Record<string, string>) {
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
-    cwd,
-    env: { ...process.env, NODE_ENV: 'development', HOST: '127.0.0.1', ...env },
+    cwd: serviceDir(name),
+    env: { ...inherited, NODE_ENV: 'development', HOST: '127.0.0.1', ...extra },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const tag = (d: Buffer) => d.toString().split(/\r?\n/).filter(Boolean).forEach((l) => console.log(`[${name}] ${l}`));
@@ -40,52 +43,37 @@ async function waitFor(url: string, label: string, tries = 60) {
 }
 
 async function main() {
-  // Safety: this script writes demo accounts with a well-known password, so it only ever targets a local server.
-  const host = new URL(MONGO_URL.replace(/^mongodb(\+srv)?:/, 'http:')).hostname;
-  if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error(`Refusing to seed a non-local MongoDB: ${host}`);
-  console.log(`[dev] using MongoDB ${host}, database "${MONGO_DB}" (no other database is touched)`);
+  for (const name of SERVICE_NAMES) {
+    if (ensureEnvFile(name)) console.log(`[dev] created services/${name}/.env from .env.example`);
+  }
+  // Safety: this script writes demo accounts with a well-known password, so it only ever targets a local server,
+  // and it refuses a layout where two services would share a database.
+  const targets = resolveTargets();
+  assertLocal(targets);
+  console.log('[dev] databases (one per service, nothing else is touched):');
+  for (const t of targets) console.log(`        ${t.owner.padEnd(11)} -> ${t.db}`);
 
-  const issuer = 'http://localhost:3002';
-  start('identity', join(root, 'services', 'identity'), {
-    PORT: '3002',
-    MONGO_URL,
-    MONGO_DB,
-    JWT_ISSUER: issuer,
-    ADMIN_EMAIL,
-    ADMIN_PASSWORD: DEV_PASSWORD,
-  });
-  start('scheduling', join(root, 'services', 'scheduling'), {
-    PORT: '3001',
-    MONGO_URL,
-    MONGO_DB,
-    JWKS_URL: 'http://127.0.0.1:3002/.well-known/jwks.json',
-    JWT_ISSUER: issuer,
-    EVENT_BUS: 'mongo',
-    BUS_MONGO_DB: MONGO_DB,
-  });
-  start('billing', join(root, 'services', 'billing'), {
-    PORT: '3003',
-    MONGO_URL,
-    MONGO_DB,
-    JWKS_URL: 'http://127.0.0.1:3002/.well-known/jwks.json',
-    JWT_ISSUER: issuer,
-    EVENT_BUS: 'mongo',
-    BUS_MONGO_DB: MONGO_DB,
-    PAYMENTS_SANDBOX: '1', // fake gateway: no real money, dev only
-  });
+  // Dev-only: the first admin account, created once by Identity from these two variables.
+  start('identity', { ADMIN_EMAIL, ADMIN_PASSWORD: DEV_PASSWORD });
+  start('scheduling');
+  start('billing');
 
   await waitFor('http://127.0.0.1:3002/healthz', 'identity');
   await waitFor('http://127.0.0.1:3001/healthz', 'scheduling');
   await waitFor('http://127.0.0.1:3003/healthz', 'billing');
   await seed();
 
+  const db = (owner: string) => targets.find((t) => t.owner === owner)?.db ?? '?';
   console.log(`
 ==================== CareConnect dev stack is up ====================
  Identity    http://127.0.0.1:3002      Scheduling  http://127.0.0.1:3001
  Billing     http://127.0.0.1:3003      (sandbox gateway: no real money)
- MongoDB     ${MONGO_URL}  ->  database "${MONGO_DB}"
-             collections: users, refresh_tokens, profile_members, profile_addresses, doctor_settings,
-                          appointments, processed_events, payments, bus_subscriptions, bus_deliveries
+
+ MongoDB (one database per service, each with its own services/<name>/.env)
+   ${db('identity').padEnd(24)} Identity    users, refresh_tokens, profile_members, profile_addresses
+   ${db('scheduling').padEnd(24)} Scheduling  appointments, doctor_settings, processed_events
+   ${db('billing').padEnd(24)} Billing     payments, wallets
+   ${db('bus').padEnd(24)} event bus   bus_subscriptions, bus_deliveries (stands in for RabbitMQ)
 
  DEV logins (password for all: ${DEV_PASSWORD})
    patient@careconnect.test   dr.rao@careconnect.test

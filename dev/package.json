@@ -6,7 +6,13 @@
   "scripts": {
     "start": "tsx dev-stack.ts",
     "seed": "tsx seed.ts",
-    "e2e": "tsx e2e.ts"
+    "e2e": "tsx e2e.ts",
+    "db:report": "tsx db-report.ts",
+    "db:split": "tsx split-db.ts",
+    "typecheck": "tsc --noEmit --target es2022 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck --strict layout.ts dev-stack.ts db-report.ts split-db.ts"
+  },
+  "dependencies": {
+    "mongodb": "^6.22.0"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",

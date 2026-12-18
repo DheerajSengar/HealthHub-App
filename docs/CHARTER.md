@@ -137,3 +137,11 @@ NestJS (TypeScript) services, MongoDB per service (database-per-service; a stand
 - **Events carry ids and amounts only** (`WalletCredited`, `WalletDebited`); no names, no card data.
 - **Typography:** Inter, bundled (no runtime font download, works offline, no third-party request that would reveal the device), compact scale set once in the theme.
 
+## 15. ADR-004: database per service and one settings file per service
+- **Decision:** Identity, Scheduling and Billing each own one MongoDB database (`careconnect_identity`, `careconnect_scheduling`, `careconnect_billing`) and each has its own `services/<name>/.env`. The dev stack used to give all three one database; that hid the boundary (a service could read another's collections without anyone noticing) and differed from production.
+- **The bus is infrastructure, not a service.** `MongoBus` stands in for RabbitMQ, so its subscriptions and deliveries live in their own database (`careconnect_bus`), the way a broker keeps its own state. Scheduling and Billing must point at the same bus database; `dev/layout.ts` checks that.
+- **Settings:** a service loads only its own `.env` at startup (Node's `process.loadEnvFile`, imported before any config module). A real environment variable always wins over the file, so production sets variables and ships no file. `.env.example` is committed, `.env` is git-ignored, and secrets stay out of the examples.
+- **Guard rails:** the dev launcher refuses a layout where two owners share a database, or one still points at the old shared `Careconnect`, and refuses a non-local MongoDB (the dev accounts have a public password). `npm run db:report` (read-only) fails if a database holds another service's collection.
+- **Migration:** `npm run db:split` copies the old shared database into the new ones without changing it (services stopped, existing target data never overwritten, counts verified). The old database is then an unused backup.
+- **Cost:** no cross-service queries, joins or shared transactions. That is the point: data a service needs from another arrives by event (for example Billing creates the payment record from `AppointmentHeld`) or over HTTP.
+

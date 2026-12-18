@@ -9,3 +9,5 @@ build/
 .vscode/
 .dev-keys/
 .dev-data/
+# the templates are committed; the real .env files are not
+!.env.example
