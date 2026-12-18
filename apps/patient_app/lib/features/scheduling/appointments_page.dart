@@ -34,7 +34,7 @@ class AppointmentsPage extends ConsumerWidget {
           return RefreshIndicator(
             onRefresh: () => ref.refresh(appointmentsProvider.future),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
               children: [
                 if (upcoming.isNotEmpty) ...[
                   Text('Upcoming', style: Theme.of(context).textTheme.titleMedium),

@@ -2,7 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:patient_app/core/api/token_store.dart';
 import 'package:patient_app/core/config.dart';
 
-/// Three Dio clients (Identity, Scheduling, Billing) sharing one auth policy:
+/// Four Dio clients (Identity, Scheduling, Billing, Assistant) sharing one auth policy:
 ///  * attach the access token to every non-auth request;
 ///  * on 401, refresh ONCE (single-flight) and retry the request a single time;
 ///  * if the server rejects the refresh token, clear tokens and tell the app the session is over.
@@ -16,12 +16,14 @@ class Api {
     String? identityUrl,
     String? schedulingUrl,
     String? billingUrl,
+    String? assistantUrl,
     HttpClientAdapter? adapter,
   }) {
     final idUrl = identityUrl ?? AppConfig.identityUrl;
     identity = _build(idUrl, adapter);
     scheduling = _build(schedulingUrl ?? AppConfig.schedulingUrl, adapter);
     billing = _build(billingUrl ?? AppConfig.billingUrl, adapter);
+    assistant = _build(assistantUrl ?? AppConfig.assistantUrl, adapter);
     _bare = Dio(_options(idUrl));
     if (adapter != null) _bare.httpClientAdapter = adapter;
   }
@@ -31,6 +33,7 @@ class Api {
   late final Dio identity;
   late final Dio scheduling;
   late final Dio billing;
+  late final Dio assistant;
   late final Dio _bare; // no interceptors: used only for the refresh call itself
   Future<String?>? _inflight;
 

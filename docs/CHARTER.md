@@ -152,3 +152,11 @@ NestJS (TypeScript) services, MongoDB per service (database-per-service; a stand
 - **Nobody starts the visit: full refund.** The platform cannot tell whether the doctor or the patient was missing, so it does not keep the money. A no-show fee would need attendance evidence (the video service) first.
 - **Overlap is per person, not per account,** so a parent can book two children at the same time with two doctors.
 - **Limits are in memory.** Correct for one instance of each service; several instances need Redis, and that is a launch task, not a hidden assumption.
+
+## 17. ADR-006: health assistant
+- **Own service and database.** Chats are health data, so they live apart from accounts and payments, are never logged and can be deleted by the person.
+- **The guide is the only source of medical content.** AI may reword retrieved passages, never add facts. Outside the guide the answer is "I do not know" plus Book a doctor.
+- **Safety does not depend on a model.** Emergency rules run first with fixed replies, and rate limits never block them.
+- **No doses, no diagnosis.** A test keeps doses out of the guide, and an AI reply that contains one is thrown away.
+- **AI is off by default and opt-in per person,** because it sends questions to an outside company and costs money.
+- **In-memory search, no vector database.** Under a hundred articles do not need one; a dense-embedding ranking can join the fusion later if the evaluation shows it helps.

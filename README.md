@@ -5,13 +5,14 @@ Scope, flows, security model and phases: [docs/CHARTER.md](docs/CHARTER.md).
 ## Layout
 ```
 contracts/events/      event schemas (no PHI in events)
-infra/                 docker-compose (MongoDB, RabbitMQ; the three services as images under --profile full)
+infra/                 docker-compose (MongoDB, RabbitMQ; the services as images under --profile full)
 libs/eventbus/         event bus: MongoDB transport for dev, RabbitMQ transport for production
 libs/platform/         what every service shares: token checks, redacting logs, rate limits, HTTP hardening, health, shutdown
 services/identity/     accounts, RS256 tokens, rotating refresh tokens, JWKS
 services/scheduling/   doctors, slots, booking, state machine, outbox, payment-event consumer
 services/billing/      one payment per appointment, sandbox provider, refunds, outbox
-dev/                  Docker-free dev stack (runs all three services) + seed data + e2e script
+services/assistant/    health chat: guide search, emergency rules, optional AI, stored conversations
+dev/                  Docker-free dev stack (runs all four services) + seed data + e2e script
 apps/patient_app/     Flutter patient app (Riverpod, go_router, Dio)
 ```
 
@@ -23,10 +24,11 @@ apps/patient_app/     Flutter patient app (Riverpod, go_router, Dio)
 | Identity | `careconnect_identity` | `users`, `refresh_tokens`, `profile_members`, `profile_addresses` |
 | Scheduling | `careconnect_scheduling` | `appointments` (events wait in its `pendingEvents` array until the relay publishes them), `doctor_settings`, `processed_events` |
 | Billing | `careconnect_billing` | `payments`, `wallets` |
+| Assistant | `careconnect_assistant` | `conversations`, `messages`, `assistant_settings` |
 | Event bus | `careconnect_bus` | `bus_subscriptions`, `bus_deliveries` |
 
 - Start: `docker compose -f infra/docker-compose.yml up -d mongo rabbitmq`
-- Compass connection string: `mongodb://localhost:27017/?directConnection=true`. Open the four `careconnect_*` databases and press refresh. Indexes are created on startup.
+- Compass connection string: `mongodb://localhost:27017/?directConnection=true`. Open the `careconnect_*` databases and press refresh. Indexes are created on startup.
 - No Docker? Use a MongoDB you already run locally (the dev stack below does exactly that) or a free Atlas cluster, and set `MONGO_URL` / `MONGO_DB` in that service's `.env`.
 - Needs MongoDB 6.0+ (partial unique index with `$in` is what prevents double booking).
 
@@ -130,6 +132,32 @@ The only provider is a **sandbox**, enabled by `PAYMENTS_SANDBOX=1` and refused 
 - Paying a visit from the wallet takes the fee with the same lock that stops double card charges and does not use up a card attempt. If the hold ended while paying, the money is given back at once. If the server dies between taking the money and marking the payment paid, voiding the payment (hold expiry or cancel) gives the money back.
 - A payment is refunded to where the money came from: wallet-paid goes back to the wallet, online-paid goes back through the gateway (`PaymentRefunded.refundedTo`). Events (`WalletCredited`, `WalletDebited`) carry ids and amounts only.
 
+## Assistant service (port 3004)
+The health chat behind the floating bubble. It answers from a built-in guide of short articles (`src/knowledge/articles.ts`) and says it does not know when the guide does not cover a question.
+
+> **The guide was written by the developer's AI tool and has not been reviewed by a doctor.** A qualified doctor must check every article before real patients use it; then set `KNOWLEDGE.reviewed` and `reviewedBy`. Until then the app shows a notice.
+
+How one message is handled:
+1. **Safety rules first** (`src/safety.ts`): possible emergencies and thoughts of self-harm, in English, Hinglish and some Hindi, get fixed text with 112, 108 or Tele-MANAS 14416. No search, no AI. Rules cannot catch every emergency, so the notice is always visible.
+2. **Retrieval** (`src/rag/retriever.ts`): BM25 over word stems and TF-IDF cosine over character trigrams (typos), joined by Reciprocal Rank Fusion. A follow-up ("how long does it last?") is searched together with the question before it. A confidence gate refuses what the guide does not cover.
+3. **Answer:** the guide's own text, or, if AI is on **and** this person agreed, a short answer written by Claude from the retrieved articles only. A refusal, an error, a cut-off reply or any medicine dose in the reply falls back to the guide text.
+4. **Memory:** every conversation is stored; the AI sees the last 10 messages plus the list of earlier topics. People can delete one chat or all of them, and it is a real delete.
+
+| Method | Path (patient only) | Notes |
+|---|---|---|
+| GET | /v1/assistant | whether AI is available, consent, whether the guide is reviewed |
+| PUT | /v1/assistant/consent | `{ai: true \| false}` |
+| POST | /v1/assistant/messages | `{conversationId, messageId, text}`; the app picks both UUIDs, so a retry is answered once |
+| GET | /v1/assistant/conversations, /:id | history |
+| DELETE | /v1/assistant/conversations, /:id | all, or one |
+| PUT | /v1/assistant/messages/:id/feedback | `{helpful: true \| false}` |
+
+**Retrieval quality** (`npm run eval`): on 26 health questions not used for tuning, the right article is first 92% of the time and in the top three 96% (MRR 0.95); 5 of 6 off-topic questions are refused. The questions were written by the developer, so this guards against regressions; it does not prove quality for real users.
+
+**Turning AI on:** set `ASSISTANT_AI=anthropic` in `services/assistant/.env`, then run `ant auth login` or set `ANTHROPIC_API_KEY` there. It is paid per use. Phone numbers and emails are removed from questions and no account details are added, but the questions themselves are health data going to an outside company: the privacy policy must say so. **The live AI path has not been run yet** (no key); it is tested with a stand-in.
+
+Limits: 30 messages per 10 minutes (emergencies are always answered), 40 AI answers a day, 1000 characters, 100 conversations per person. Message text is never logged.
+
 ## Shared platform library (`libs/platform`)
 Every service gets the same behaviour from one tested place instead of three copies (15 tests):
 - **Tokens:** RS256 only, with issuer **and** audience mandatory. In production a service refuses to start without `JWT_ISSUER` and `JWKS_URL`.
@@ -149,19 +177,20 @@ The library is consumed from `dist/`, so rebuild after editing it: `cd libs/plat
 - Booking retries are idempotent; unpaid holds expire after 10 minutes.
 
 ## Run everything locally (no Docker)
-Needs Node 20.12+ (for the built-in `.env` loader), a local MongoDB on 127.0.0.1:27017 (the dev stack only ever touches the four `careconnect_*` databases listed above), and Flutter.
+Needs Node 20.12+ (for the built-in `.env` loader), a local MongoDB on 127.0.0.1:27017 (the dev stack only ever touches the `careconnect_*` databases listed above), and Flutter.
 ```
 cd libs/eventbus && npm install && npm run build           # once, and after editing the library
 cd ../platform && npm install && npm run build            # same
-cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + seed data, bound to 127.0.0.1
+cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + Assistant :3004 + seed data, bound to 127.0.0.1
 npm run e2e                                                # (second terminal) book, pay, decline, cancel, expire against the live stack
-npm run api:check                                          # (second terminal) 181 checks: every endpoint, bad input, other people's data, forged tokens, limits
+npm run api:check                                          # (second terminal) 202 checks: every endpoint, bad input, other people's data, forged tokens, limits
 npm run db:report                                          # (second terminal) what each service stored, and that nothing is in the wrong database
 cd ../apps/patient_app
-flutter test                                               # 208 tests
+flutter test                                               # 218 tests
 adb reverse tcp:3001 tcp:3001                              # so the phone's localhost reaches this laptop
 adb reverse tcp:3002 tcp:3002
 adb reverse tcp:3003 tcp:3003
+adb reverse tcp:3004 tcp:3004
 flutter run
 ```
 Seeded dev accounts (password `DevOnly!Passw0rd`, public: keep the stack on localhost): `patient@careconnect.test`, `admin@careconnect.test`, and doctors `dr.rao` / `dr.shah` / `dr.iyer` at `@careconnect.test`.
@@ -196,8 +225,10 @@ Five tabs: **Home** (greeting, search, next visit, health at a glance, doctors),
 - **Booking for someone else:** the booking screen asks "Who is this visit for?" (you, a family member, or add a person on the spot), the confirm dialog repeats it, and Visits and Home show "For Meera Rao (Parent)". Changing the person starts a new booking key; retrying the same one cannot double-book.
 - Built in phases from the reference app: **1 Wallet (done)**, then 2 lab-test ordering with home sample collection and a simulated tracking pipeline, 3 refer and earn, 4 notifications inbox and on-device medicine reminders, 5 splash and onboarding. Not planned until real accounts exist: phone-number OTP and Google sign-in (need an SMS provider and Google configuration), a real payment gateway, real lab partners, community, supplements, heart rate by camera, step counting, GPS. Anything that needs a real lab, courier or payment partner is a clearly labelled simulation.
 
+- **Health assistant:** a round chat button bottom-right on every tab opens a full page with suggestions, sources, related topics, call buttons for emergencies, Book a doctor, helpful / not helpful, and a history you can reopen or delete.
+
 ## Status
-- Verified by automated tests: shared platform library 15; Scheduling 20 unit + 38 integration (incl. the 8-way booking race, the booking rules, the payment events and booking for a family member); Billing 11 unit + 69 integration (incl. concurrent pay, refunds, late payments, and the wallet: 20 simultaneous debits, idempotent top-ups, refund to wallet vs card, crash recovery); event bus 10; Identity 18 unit + 34 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Flutter 208 (API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member, wallet: top-up limits and retries, pay from wallet, stale-balance refresh).
-- Verified live with `npm run api:check`: 181 checks over HTTP against all three running services. The compiled services were also run in production mode (production dependencies only) through the seed and the e2e.
+- Verified by automated tests: shared platform library 15; Assistant 15 unit + 11 HTTP; Scheduling 20 unit + 38 integration (incl. the 8-way booking race, the booking rules, the payment events and booking for a family member); Billing 11 unit + 69 integration (incl. concurrent pay, refunds, late payments, and the wallet: 20 simultaneous debits, idempotent top-ups, refund to wallet vs card, crash recovery); event bus 10; Identity 18 unit + 34 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Flutter 218 (the chat, API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member, wallet: top-up limits and retries, pay from wallet, stale-balance refresh).
+- Verified live with `npm run api:check`: 202 checks over HTTP against all four running services. The compiled services were also run in production mode (production dependencies only) through the seed and the e2e.
 - Verified live against the running stack (`npm run e2e`, 31 steps): book, payment created from the event, decline, retry, confirm via event, cancel and refund, three declines and expiry, slot freed; the wallet (top-up, same id twice adds once, declined top-up, pay from wallet, cancel refunds to the wallet, empty wallet refused with the shortfall, wallets private to their owner, using throwaway users so your own wallet is untouched); plus killing and restarting Billing mid-flow. The wallet screens, Add money, paying from the wallet and a cancel were also driven on a real phone.
 - Not yet run: the RabbitMQ transport (needs a broker; none on the dev laptop), the Docker images (fixed and replayed step by step without Docker, never built by Docker: see the Docker section), a real payment gateway and webhook, Notification/Video/Records/Prescription services, doctor app, CI.

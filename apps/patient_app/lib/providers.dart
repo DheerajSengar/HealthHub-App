@@ -3,6 +3,8 @@ import 'package:patient_app/core/api/api_client.dart';
 import 'package:patient_app/core/api/token_store.dart';
 import 'package:patient_app/core/format.dart';
 import 'package:patient_app/core/storage/local_store.dart';
+import 'package:patient_app/features/assistant/assistant_models.dart';
+import 'package:patient_app/features/assistant/assistant_repository.dart';
 import 'package:patient_app/features/auth/auth_controller.dart';
 import 'package:patient_app/features/auth/auth_models.dart';
 import 'package:patient_app/features/auth/auth_repository.dart';
@@ -15,6 +17,7 @@ import 'package:patient_app/features/scheduling/scheduling_models.dart';
 import 'package:patient_app/features/scheduling/scheduling_repository.dart';
 import 'package:patient_app/features/wallet/wallet_models.dart';
 import 'package:patient_app/features/wallet/wallet_repository.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 // Every dependency is a provider so tests can swap in fakes (override these in a ProviderScope).
 
@@ -77,6 +80,22 @@ final walletProvider = FutureProvider.autoDispose<Wallet>((ref) {
   ref.watch(authProvider.select((s) => s.user?.id));
   return ref.watch(walletRepositoryProvider).wallet();
 });
+
+final assistantRepositoryProvider = Provider<AssistantRepository>((ref) => HttpAssistantRepository(ref.watch(apiProvider)));
+
+final assistantInfoProvider = FutureProvider.autoDispose<AssistantInfo>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(assistantRepositoryProvider).info();
+});
+
+/// The signed-in person's chats, newest first.
+final conversationsProvider = FutureProvider.autoDispose<List<Conversation>>((ref) {
+  ref.watch(authProvider.select((s) => s.user?.id));
+  return ref.watch(assistantRepositoryProvider).conversations();
+});
+
+/// Opens the phone's dialler (it does not place the call). False when the device has none.
+final dialProvider = Provider<Future<bool> Function(String)>((ref) => (number) => launchUrl(Uri(scheme: 'tel', path: number)));
 
 final localStoreProvider = Provider<LocalStore>((ref) => SecureLocalStore());
 

@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:patient_app/core/api/api_exception.dart';
+import 'package:patient_app/features/assistant/assistant_models.dart';
+import 'package:patient_app/features/assistant/assistant_repository.dart';
 import 'package:patient_app/features/auth/auth_models.dart';
 import 'package:patient_app/features/auth/auth_repository.dart';
 import 'package:patient_app/features/billing/billing_models.dart';
@@ -396,3 +398,58 @@ const workAddress = Address(
   state: 'Haryana',
   pincode: '122002',
 );
+
+/// In-memory stand-in for the Assistant service: keeps conversations, answers each message id once.
+class FakeAssistantRepository implements AssistantRepository {
+  bool aiAvailable = false;
+  bool? consent;
+  final sent = <({String conversationId, String messageId, String text})>[];
+  final failNext = <Object?>[];
+  final ratings = <(String, bool)>[];
+  final store = <String, List<ChatMessage>>{};
+  static final _at = DateTime.utc(2030, 1, 10, 10);
+
+  @override
+  Future<AssistantInfo> info() async => AssistantInfo(aiAvailable: aiAvailable, aiConsent: consent, reviewed: false, maxLength: 1000);
+
+  @override
+  Future<AssistantInfo> setAiConsent(bool allowed) async {
+    consent = allowed;
+    return info();
+  }
+
+  @override
+  Future<List<Conversation>> conversations() async =>
+      [for (final e in store.entries) Conversation(id: e.key, title: e.value.first.text, updatedAt: _at)];
+
+  @override
+  Future<List<ChatMessage>> messages(String conversationId) async => List.of(store[conversationId]!);
+
+  @override
+  Future<ChatMessage> send({required String conversationId, required String messageId, required String text}) async {
+    sent.add((conversationId: conversationId, messageId: messageId, text: text));
+    final o = failNext.isEmpty ? null : failNext.removeAt(0);
+    if (o != null) throw o;
+    final kind = text == 'chest pain' ? ReplyKind.emergency : text == 'crisis' ? ReplyKind.crisis : ReplyKind.answer;
+    final reply = ChatMessage(
+      id: messageId,
+      fromUser: false,
+      text: kind.urgent ? 'Please call for help.' : 'Fever in adults\n\nRest and drink fluids.',
+      at: _at,
+      kind: kind,
+      sources: kind.urgent ? const [] : const [Topic(id: 'fever', title: 'Fever in adults')],
+      related: kind.urgent || text == 'Dengue' ? const [] : const [Topic(id: 'dengue', title: 'Dengue')],
+    );
+    store.putIfAbsent(conversationId, () => []).addAll([ChatMessage(id: messageId, fromUser: true, text: text, at: _at), reply]);
+    return reply;
+  }
+
+  @override
+  Future<void> rate(String messageId, bool helpful) async => ratings.add((messageId, helpful));
+
+  @override
+  Future<void> delete(String conversationId) async => store.remove(conversationId);
+
+  @override
+  Future<void> deleteAll() async => store.clear();
+}

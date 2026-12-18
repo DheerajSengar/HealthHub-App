@@ -1,12 +1,13 @@
 /// Backend endpoints. Override per build, e.g.
 ///   flutter run --dart-define=IDENTITY_URL=https://id.example.com --dart-define=SCHEDULING_URL=https://api.example.com 
-///               --dart-define=BILLING_URL=https://pay.example.com
+///               --dart-define=BILLING_URL=https://pay.example.com --dart-define=ASSISTANT_URL=https://assistant.example.com
 ///
 /// The defaults target the local dev stack. On a physical Android phone connected by USB run
-///   adb reverse tcp:3001 tcp:3001 && adb reverse tcp:3002 tcp:3002 && adb reverse tcp:3003 tcp:3003
+///   adb reverse tcp:3001 tcp:3001 && adb reverse tcp:3002 tcp:3002 && adb reverse tcp:3003 tcp:3003 && adb reverse tcp:3004 tcp:3004
 /// so that "localhost" on the phone reaches the laptop (and the traffic never touches the office Wi-Fi).
 class AppConfig {
   static const identityUrl = String.fromEnvironment('IDENTITY_URL', defaultValue: 'http://localhost:3002');
   static const schedulingUrl = String.fromEnvironment('SCHEDULING_URL', defaultValue: 'http://localhost:3001');
   static const billingUrl = String.fromEnvironment('BILLING_URL', defaultValue: 'http://localhost:3003');
+  static const assistantUrl = String.fromEnvironment('ASSISTANT_URL', defaultValue: 'http://localhost:3004');
 }

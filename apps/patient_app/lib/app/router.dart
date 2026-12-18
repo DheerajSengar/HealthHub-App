@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:patient_app/features/assistant/assistant_page.dart';
 import 'package:patient_app/features/auth/auth_models.dart';
 import 'package:patient_app/features/auth/login_page.dart';
 import 'package:patient_app/features/auth/register_page.dart';
@@ -55,6 +56,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/profile/addresses', builder: (_, _) => const AddressesPage()),
       GoRoute(path: '/profile/addresses/new', builder: (_, _) => const AddressFormPage()),
       GoRoute(path: '/profile/addresses/:id', builder: (_, s) => AddressFormPage(addressId: s.pathParameters['id'])),
+      GoRoute(path: '/assistant', builder: (_, _) => const AssistantPage()),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => _Shell(shell: shell),
         branches: [
@@ -99,6 +101,7 @@ class _Shell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
         body: shell,
+        floatingActionButton: const AssistantBubble(), // bottom-right on every tab
         bottomNavigationBar: NavigationBar(
           selectedIndex: shell.currentIndex,
           onDestinationSelected: (i) {

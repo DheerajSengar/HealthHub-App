@@ -53,7 +53,9 @@ class _HealthPageState extends ConsumerState<HealthPage> with SingleTickerProvid
           controller: _tabs,
           children: [for (final k in VitalKind.values) _VitalTab(kind: k)],
         ),
-        floatingActionButton: ListenableBuilder(
+        // Left side: the assistant bubble has the right corner on every tab.
+      floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
+      floatingActionButton: ListenableBuilder(
           listenable: _tabs,
           builder: (context, _) => FloatingActionButton.extended(
             onPressed: () => showAddReadingSheet(context, VitalKind.values[_tabs.index]),

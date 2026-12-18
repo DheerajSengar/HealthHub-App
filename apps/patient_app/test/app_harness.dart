@@ -28,6 +28,8 @@ class Harness {
   final store = MemoryLocalStore();
   final auth = FakeAuthRepository()..restored = patientUser;
   final scheduling = FakeSchedulingRepository();
+  final assistant = FakeAssistantRepository();
+  final dialled = <String>[];
   late final FakeBillingRepository billing;
 
   Future<void> pump(WidgetTester tester) async {
@@ -45,6 +47,11 @@ class Harness {
         walletRepositoryProvider.overrideWithValue(wallet),
         profileRepositoryProvider.overrideWithValue(profile),
         healthRepositoryProvider.overrideWithValue(LocalHealthRepository(MemoryLocalStore(), 'u1')),
+        assistantRepositoryProvider.overrideWithValue(assistant),
+        dialProvider.overrideWithValue((n) async {
+          dialled.add(n);
+          return true;
+        }),
         localStoreProvider.overrideWithValue(store),
         initialThemeModeProvider.overrideWithValue(initialTheme),
         clockProvider.overrideWithValue(() => fixedNow),

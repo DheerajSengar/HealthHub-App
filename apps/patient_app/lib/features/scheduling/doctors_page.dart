@@ -59,7 +59,7 @@ class _DoctorsPageState extends ConsumerState<DoctorsPage> {
           return RefreshIndicator(
             onRefresh: () => ref.refresh(doctorsProvider.future),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
               children: [
                 TextField(
                   controller: _search,

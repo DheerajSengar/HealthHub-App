@@ -73,7 +73,7 @@ class ProfilePage extends ConsumerWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 88),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Your information', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),

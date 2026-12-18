@@ -46,7 +46,7 @@ class HomePage extends ConsumerWidget {
           children: [
             _Header(name: firstNameOf(user?.name)),
             const Padding(
-              padding: EdgeInsets.fromLTRB(16, 20, 16, 24),
+              padding: EdgeInsets.fromLTRB(16, 20, 16, 88),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -177,7 +177,7 @@ class _UpcomingVisit extends ConsumerWidget {
           data: (all) {
             final upcoming = all.where((a) => a.isUpcoming(now)).toList()..sort((a, b) => a.startAt.compareTo(b.startAt));
             if (upcoming.isEmpty) {
-              return Row(children: [
+              final message = Row(children: [
                 const Icon(Icons.event_available_outlined, size: 32),
                 const SizedBox(width: 12),
                 Expanded(
@@ -186,8 +186,14 @@ class _UpcomingVisit extends ConsumerWidget {
                     const Text('Book a doctor to get started.'),
                   ]),
                 ),
-                FilledButton(onPressed: () => context.go('/doctors'), child: const Text('Find a doctor')),
               ]);
+              final button = FilledButton(onPressed: () => context.go('/doctors'), child: const Text('Find a doctor'));
+              // Side by side only when both fit: a small phone or large text puts the button underneath.
+              return LayoutBuilder(
+                builder: (context, box) => box.maxWidth < MediaQuery.textScalerOf(context).scale(290)
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [message, const SizedBox(height: 12), button])
+                    : Row(children: [Expanded(child: message), button]),
+              );
             }
             final a = upcoming.first;
             final status = a.effectiveStatus(now);
@@ -206,7 +212,7 @@ class _UpcomingVisit extends ConsumerWidget {
                 Row(children: [
                   const Icon(Icons.schedule, size: 18),
                   const SizedBox(width: 6),
-                  Text(formatDateTime(a.startAt)),
+                  Expanded(child: Text(formatDateTime(a.startAt))),
                 ]),
                 if (status == AppointmentStatus.held) ...[
                   const SizedBox(height: 8),
@@ -354,7 +360,7 @@ class _DoctorStrip extends ConsumerWidget {
       data: (doctors) {
         if (doctors.isEmpty) return const Text('No doctors available yet. Please check back soon.');
         return SizedBox(
-          height: 152,
+          height: 64 + MediaQuery.textScalerOf(context).scale(88), // the text part grows with the phone's font size
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: doctors.length > 6 ? 6 : doctors.length,
