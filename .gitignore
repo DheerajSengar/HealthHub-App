@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+*.log
+.dart_tool/
+build/
+.idea/
+.vscode/
+.dev-keys/
+.dev-data/

@@ -1,0 +1,91 @@
+# Local development stack. Dev-only credentials: never reuse them anywhere else.
+# Low-RAM laptops (8 GB): run just the essentials:
+#   docker compose -f infra/docker-compose.yml up -d mongo rabbitmq
+# Everything (heavy):
+#   docker compose -f infra/docker-compose.yml --profile full up -d
+#
+# MongoDB Compass connection string (from your host):
+#   mongodb://localhost:27017/?directConnection=true
+name: careconnect
+
+services:
+  # Plain standalone MongoDB. The services need no transactions (the outbox lives inside the appointment document),
+  # so no replica set is required. Bound to localhost only: dev accounts use a well-known password.
+  mongo:
+    image: mongo:7
+    command: ["--bind_ip", "0.0.0.0", "--wiredTigerCacheSizeGB", "0.25"]
+    ports: ["127.0.0.1:27017:27017"]
+    volumes: [mongodata:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ping:1}).ok"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 5s
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    environment:
+      RABBITMQ_DEFAULT_USER: careconnect
+      RABBITMQ_DEFAULT_PASS: dev_only_password
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 10
+
+  # Heavy services are in the "full" profile.
+  redis:
+    image: redis:7
+    profiles: ["full"]
+    ports: ["6379:6379"]
+
+  minio:
+    profiles: ["full"]
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: careconnect
+      MINIO_ROOT_PASSWORD: dev_only_password
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [miniodata:/data]
+
+  livekit:
+    image: livekit/livekit-server
+    profiles: ["full"]
+    command: --dev --bind 0.0.0.0
+    ports: ["7880:7880", "7881:7881", "7882:7882/udp"]
+
+  identity:
+    build: ../services/identity
+    profiles: ["full"]
+    environment:
+      PORT: 3002
+      MONGO_URL: mongodb://mongo:27017/?directConnection=true
+      MONGO_DB: identity
+      JWT_ISSUER: http://identity:3002
+      # Dev only. In real environments inject the key from a secret manager.
+      # IDENTITY_PRIVATE_KEY_PEM: set via environment, never committed
+      # First admin (remove after first start): ADMIN_EMAIL / ADMIN_PASSWORD
+    ports: ["3002:3002"]
+    depends_on:
+      mongo: { condition: service_healthy }
+
+  scheduling:
+    build: ../services/scheduling
+    profiles: ["full"]
+    environment:
+      PORT: 3001
+      JWT_ISSUER: http://identity:3002
+      MONGO_URL: mongodb://mongo:27017/?directConnection=true
+      MONGO_DB: scheduling
+      AMQP_URL: amqp://careconnect:dev_only_password@rabbitmq:5672
+      JWKS_URL: http://identity:3002/.well-known/jwks.json
+    ports: ["3001:3001"]
+    depends_on:
+      mongo: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+volumes:
+  mongodata:
+  miniodata:

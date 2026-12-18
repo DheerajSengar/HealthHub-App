@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Payment events (v1), published by Billing",
+  "description": "Same envelope as the appointment events. Delivery is at-least-once: consumers must be idempotent on eventId. Ids and amounts only: never card data, names or any PHI.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "payload"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": {
+      "enum": ["PaymentReceived", "PaymentFailed", "PaymentRefunded"],
+      "description": "PaymentReceived -> Scheduling confirms the appointment. PaymentFailed (attempts exhausted) -> Scheduling releases the slot. PaymentRefunded -> informational (Notification)."
+    },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "payload": {
+      "type": "object",
+      "required": ["paymentId", "appointmentId", "patientId", "amountMinor", "currency"],
+      "properties": {
+        "paymentId": { "type": "string", "format": "uuid" },
+        "appointmentId": { "type": "string", "format": "uuid" },
+        "patientId": { "type": "string" },
+        "amountMinor": { "type": "integer", "description": "Minor units (paise)" },
+        "currency": { "type": "string" },
+        "reason": { "type": "string", "description": "PaymentFailed only; a code such as DECLINED, never free text" }
+      }
+    }
+  }
+}

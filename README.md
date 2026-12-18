@@ -1,0 +1,149 @@
+# CareConnect (telehealth, microservices + Flutter)
+
+Scope, flows, security model and phases: [docs/CHARTER.md](docs/CHARTER.md).
+
+## Layout
+```
+contracts/events/      event schemas (no PHI in events)
+infra/                 docker-compose (MongoDB, RabbitMQ; heavy extras under --profile full)
+libs/eventbus/         event bus: MongoDB transport for dev, RabbitMQ transport for production
+services/identity/     accounts, RS256 tokens, rotating refresh tokens, JWKS
+services/scheduling/   doctors, slots, booking, state machine, outbox, payment-event consumer
+services/billing/      one payment per appointment, sandbox provider, refunds, outbox
+dev/                  Docker-free dev stack (runs all three services) + seed data + e2e script
+apps/patient_app/     Flutter patient app (Riverpod, go_router, Dio)
+```
+
+## Database: MongoDB (browse it with MongoDB Compass)
+Production rule: each service owns its own database. In the local dev stack both services share one database (default `Careconnect`) with separate collections. No transactions are used, so a plain standalone MongoDB is enough (the outbox event is written inside the same appointment document, and a single-document write is atomic).
+
+- Start: `docker compose -f infra/docker-compose.yml up -d mongo rabbitmq`
+- Compass connection string: `mongodb://localhost:27017/?directConnection=true`
+- No Docker? Use a MongoDB you already run locally (the dev stack below does exactly that) or a free Atlas cluster, and set `MONGO_URL` / `MONGO_DB`.
+- Needs MongoDB 6.0+ (partial unique index with `$in` is what prevents double booking).
+
+Collections: `users`, `refresh_tokens`, `profile_members`, `profile_addresses` (Identity); `doctor_settings`, `appointments` (events wait in its `pendingEvents` array until the relay publishes them), `processed_events` (Scheduling). Indexes are created on startup. In Compass: connect to your local server, open the `Careconnect` database, press refresh.
+
+## Identity service (port 3002)
+Issues RS256 access tokens (15 min) and rotating refresh tokens (30 days); publishes its public keys at `/.well-known/jwks.json`, which other services verify against (no shared secret).
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | /v1/auth/register | always creates a **patient**; any `role` in the body is ignored |
+| POST | /v1/auth/login | uniform 401; 5 failures / 15 min per IP+email then 429 |
+| POST | /v1/auth/refresh | single-use rotation; reuse revokes the whole session |
+| POST | /v1/auth/logout | revokes the session |
+| GET | /v1/me | Bearer token |
+| GET, PUT | /v1/me/profile | name, optional mobile (Indian 10-digit; +91/91/0 forms are normalised), gender, birth year; in a PUT, omitted fields stay as they are and `null` clears an optional one (the app always sends all four) |
+| GET, POST | /v1/me/members | family members you book for (max 10): name, relation, gender, birth year |
+| PUT, DELETE | /v1/me/members/:id | |
+| GET, POST | /v1/me/addresses | saved addresses (max 10): label, contact, house/street/landmark, PIN, city, state; optional lat/lng |
+| PUT, DELETE | /v1/me/addresses/:id | |
+| POST | /v1/me/addresses/:id/default | the default address is the person's current location |
+| POST | /v1/admin/users | admin creates doctors/admins (doctor verification is a human step) |
+| PUT | /v1/admin/users/:id/status | disable/enable; disabling kills sessions |
+
+Profile rules (all tested): everything is scoped by the user id in the token, so another person's member or address id is a 404, never readable or editable; the **client chooses the id** of a new member/address (a UUID), so a retry after a lost connection returns the same record (201 first time, 200 after) instead of creating a duplicate, and an id that belongs to someone else is a 409; a partial unique index allows at most one default address per person, the first address becomes the default, and deleting the default promotes another; members store a **birth year, not an age**, so "34 years old" never goes stale; text has length limits and rejects control characters; PIN codes are `[1-9]\d{5}`.
+
+```
+cd services/identity
+npm install
+npm test            # unit tests (hashing, limiter, validation)
+npm run test:int    # HTTP tests incl. forged/expired/alg=none tokens, refresh reuse, role checks
+npm run dev         # needs MongoDB. First admin: set ADMIN_EMAIL and ADMIN_PASSWORD once.
+```
+Dev signing key is generated into `.dev-keys/` (git-ignored). In production set `IDENTITY_PRIVATE_KEY_PEM` from a secret manager. Passwords: scrypt. Known limits: the login throttle is in-memory (use Redis with several instances), there is no email verification or password reset yet.
+
+## Scheduling service
+```
+cd services/scheduling
+npm install
+npm test            # domain unit tests (no DB)
+npm run test:int    # integration tests on an in-memory MongoDB (no Docker; first run downloads mongod)
+npm run typecheck
+npm run dev         # needs MongoDB; build the event bus first (see "Event bus")
+```
+
+API (JWT bearer; roles `patient` / `doctor` / `admin`):
+| Method | Path | Role |
+|---|---|---|
+| GET | /v1/doctors | any |
+| GET | /v1/doctors/:doctorId/slots?from=YYYY-MM-DD&days=7 | any |
+| PUT | /v1/doctors/me/availability | doctor |
+| POST | /v1/appointments (header `Idempotency-Key`) | patient |
+| GET | /v1/appointments/mine | any |
+| POST | /v1/appointments/:id/cancel, /start, /complete | see source |
+
+`POST /v1/appointments` takes an optional `forMember: {id, name, relation}` (booking for a family member). It is stored as a **snapshot on the appointment**: Scheduling never reads Identity's data, and a later rename or delete of the family member does not rewrite history. The client supplies it, which can only mislabel the caller's own visit (the visit is still theirs and still billed to them). Names are kept **out of bus events** (tested), so Billing and other consumers never receive them. A retry with the same idempotency key returns the original booking.
+
+There is no confirm endpoint: an appointment becomes CONFIRMED only when Scheduling receives `PaymentReceived` from Billing, and EXPIRED when it receives `PaymentFailed`.
+
+## Event bus (`libs/eventbus`)
+One interface (`publish`, `subscribe(consumer, types, handler)`), two transports, chosen by `EVENT_BUS`:
+- `mongo` (default without `AMQP_URL`): deliveries are documents in `bus_deliveries`, one per consumer and event. A consumer claims one with a 30 s lease, retries with exponential backoff (5 attempts), then marks it `dead`. Subscriptions persist, so events published while a consumer is down wait for it. Duplicate publishes are no-ops. All services must use the same `BUS_MONGO_DB`. Limits: polling latency (about a second), and a consumer subscribed after an event was published does not receive it.
+- `amqp`: topic exchange `careconnect.events`, one queue per consumer, dead-letter exchange. **Written but never run against a real broker** (Docker is not installed here).
+- `NonRetryableError` sends an event straight to the dead letters. Ops helpers: `deadLetters()`, `replayDead()`, `pendingCount()`.
+
+Delivery is at-least-once, so every consumer dedupes on `eventId`. The library is consumed from `dist/`, so rebuild after editing it: `cd libs/eventbus && npm install && npm run build` (10 tests: `npm test`).
+
+## Billing service (port 3003)
+```
+cd services/billing
+npm install
+npm test            # domain unit tests
+npm run test:int    # repository and HTTP tests on an in-memory MongoDB
+npm run dev         # needs MongoDB and the built event bus
+```
+Billing creates the payment itself when it receives `AppointmentHeld` (the app may call pay a moment before that: `PAYMENT_NOT_READY`, which the app retries quietly).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | /v1/payments/mine | patient |
+| GET | /v1/payments/by-appointment/:appointmentId | owner |
+| POST | /v1/payments/by-appointment/:appointmentId/pay | patient; body `{simulate?: "success" \| "decline"}` (sandbox only) |
+
+Rules: one payment per appointment (unique index); 3 attempts, a decline keeps the hold open (402 `PAYMENT_DECLINED` with `attemptsLeft`), the third gives `PAYMENT_FAILED`, emits `PaymentFailed` and the hold expires. A charge lock stops double charges. A payment that completes after the hold ended is refunded at once (`HOLD_EXPIRED`). `AppointmentCancelled`/`AppointmentExpired` void an unpaid payment and fully refund a paid one. Other codes: `NOT_PAYABLE`, `PAYMENT_IN_PROGRESS`, `PROVIDER_ERROR` (502).
+
+The only provider is a **sandbox**, enabled by `PAYMENTS_SANDBOX=1` and refused when `NODE_ENV=production`; without it pay returns 501 `PAYMENTS_NOT_CONFIGURED`. A real gateway (for example Razorpay) needs its client SDK plus a signature-verified webhook: not built.
+
+## Design guarantees (all covered by tests)
+- One active booking per doctor slot via a partial unique index: 8 concurrent bookers, exactly 1 wins.
+- A state change and its event are one atomic single-document write (outbox); a relay publishes them in order, at-least-once, under a lease.
+- Consumers dedupe on `eventId`; failures are retried, then dead-lettered.
+- Payment sagas: a failed payment frees the slot; a cancellation refunds; a late payment on an expired hold is refunded; five simultaneous pay calls charge once.
+- Killing Billing mid-flow loses nothing: the event waits and the payment appears when it restarts.
+- Booking retries are idempotent; unpaid holds expire after 10 minutes.
+
+## Run everything locally (no Docker)
+Needs Node 20+, a local MongoDB on 127.0.0.1:27017 (it only ever touches the `Careconnect` database), and Flutter.
+```
+cd libs/eventbus && npm install && npm run build           # once, and after editing the library
+cd ../../dev && npm install && npm start                   # Identity :3002 + Scheduling :3001 + Billing :3003 + seed data, bound to 127.0.0.1
+npm run e2e                                                # (second terminal) book, pay, decline, cancel, expire against the live stack
+cd ../apps/patient_app
+flutter test                                               # 164 tests
+adb reverse tcp:3001 tcp:3001                              # so the phone's localhost reaches this laptop
+adb reverse tcp:3002 tcp:3002
+adb reverse tcp:3003 tcp:3003
+flutter run
+```
+Seeded dev accounts (password `DevOnly!Passw0rd`, public: keep the stack on localhost): `patient@careconnect.test`, `admin@careconnect.test`, and doctors `dr.rao` / `dr.shah` / `dr.iyer` at `@careconnect.test`.
+A held appointment shows "Pay" and opens a payment sheet (sandbox gateway). Debug builds add a switch to use a declined test card.
+
+## Patient app (`apps/patient_app`)
+Five tabs: **Home** (greeting, search, next visit, health at a glance, doctors), **Doctors**, **Visits**, **My health**, **Profile**. Booking opens full screen above the tabs.
+
+- **Home search** opens Doctors already filtered (`/doctors?q=...`); a health tile opens My health on that tab (`/health?kind=sugar|bp|weight|heart`). Each Home section loads and fails on its own, so a server problem never blanks the health tiles.
+- **My health** records blood sugar (with fasting / after meal / any other time), blood pressure, weight and heart rate by hand, shows the latest value, a trend chart (custom painter, described for screen readers) and a deletable history. Entries are validated (plausible ranges, whole numbers, lower BP number below the upper) and flagged "below / within / above usual range" using general adult reference values. This is guidance, not a diagnosis, and the screen says so.
+- **Storage:** readings live **on the phone only**, encrypted (Android Keystore via `flutter_secure_storage`), one bucket per signed-in user. They are not sent to a server or shown to doctors yet, and are lost if the app is uninstalled. A Records service with sync is a later phase; the `HealthRepository` interface is where it plugs in.
+- **Look and feel:** light by default, with a moon/sun icon on Home and Profile (and a Dark mode switch on Profile) to switch. The choice is saved on the phone and applied before the first frame, so there is no flash; the phone's own dark setting is deliberately **not** followed. Teal theme, cards with a thin outline, gradient header on Home and Profile (`lib/app/theme.dart`).
+- **Profile hub** (Profile tab): your details with **Edit** (name, optional mobile, age, gender; renaming updates the greeting straight away), **Family members**, **Saved addresses**, My visits, My health, Dark mode, Sign out.
+- **Family members:** add / edit / remove people you book for (max 10). The form asks for an age and stores a birth year. A failed save keeps the sheet open and the retry reuses the same id, so a flaky connection can never create a duplicate.
+- **Saved addresses:** add / edit / delete / make default (max 10). The default address is your **current location**: Home shows it as "Home · Noida" and tapping the chip opens a picker to switch or add one. There is no GPS button yet (needs location permission and a plugin), so the location is chosen from saved addresses.
+- **Booking for someone else:** the booking screen asks "Who is this visit for?" (you, a family member, or add a person on the spot), the confirm dialog repeats it, and Visits and Home show "For Meera Rao (Parent)". Changing the person starts a new booking key; retrying the same one cannot double-book.
+- Not built yet from the reference app: wallet, lab-test ordering with home sample collection and live tracking, refer and earn, heart rate by camera, medicine reminders, step counting, notifications, phone-number OTP and Google sign-in (need an SMS provider and Google configuration), community, supplements. They are planned as their own services or slices, and anything that needs a real lab, courier or payment partner will be a clearly labelled simulation.
+
+## Status
+- Verified by automated tests: Scheduling 15 unit + 27 integration (incl. the 8-way booking race, the payment events and booking for a family member); Billing 4 unit + 26 integration (incl. concurrent pay, refunds, late payments); event bus 10; Identity 16 unit + 23 HTTP (incl. cross-user isolation, idempotent creates, the one-default-address rule); Flutter 164 (API client, router guard, appointment rules, login, booking and payment flows, whole-app shell with Home/search/deep links, Health Tracker, theme toggle and persistence, profile, family, addresses, location chip, booking for a member).
+- Verified live against the running stack (`npm run e2e`): book, payment created from the event, decline, retry, confirm via event, cancel and refund, three declines and expiry, slot freed; plus killing and restarting Billing mid-flow.
+- Not yet run: the RabbitMQ transport (needs a broker; Docker is not installed here), the Docker images of Scheduling and Billing (their Dockerfiles do not yet copy `libs/eventbus`), a real payment gateway and webhook, Notification/Video/Records/Prescription services, doctor app, CI.

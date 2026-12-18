@@ -1,0 +1,110 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:patient_app/features/auth/auth_models.dart';
+import 'package:patient_app/features/auth/login_page.dart';
+import 'package:patient_app/features/auth/register_page.dart';
+import 'package:patient_app/features/health/health_models.dart';
+import 'package:patient_app/features/health/health_page.dart';
+import 'package:patient_app/features/home/home_page.dart';
+import 'package:patient_app/features/profile/address_form_page.dart';
+import 'package:patient_app/features/profile/addresses_page.dart';
+import 'package:patient_app/features/profile/edit_profile_page.dart';
+import 'package:patient_app/features/profile/family_page.dart';
+import 'package:patient_app/features/profile/profile_page.dart';
+import 'package:patient_app/features/scheduling/appointments_page.dart';
+import 'package:patient_app/features/scheduling/booking_page.dart';
+import 'package:patient_app/features/scheduling/doctors_page.dart';
+import 'package:patient_app/providers.dart';
+
+/// Pure function so the auth guard can be unit-tested without building any widgets.
+String? authRedirect(AuthStatus status, String location) {
+  final onAuthScreen = location == '/login' || location == '/register';
+  switch (status) {
+    case AuthStatus.unknown:
+      return location == '/splash' ? null : '/splash';
+    case AuthStatus.unauthenticated:
+      return onAuthScreen ? null : '/login';
+    case AuthStatus.authenticated:
+      return (onAuthScreen || location == '/splash') ? '/home' : null;
+  }
+}
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final refresh = ValueNotifier<int>(0);
+  // Only a change of sign-in STATUS can change where the person belongs. Refreshing on every auth change (e.g. a
+  // rename in Edit profile) made go_router re-apply the old location and push the page they had just closed.
+  ref.listen(authProvider.select((s) => s.status), (_, _) => refresh.value++);
+  ref.onDispose(refresh.dispose);
+
+  final router = GoRouter(
+    initialLocation: '/splash',
+    refreshListenable: refresh,
+    redirect: (context, state) => authRedirect(ref.read(authProvider).status, state.matchedLocation),
+    routes: [
+      GoRoute(path: '/splash', builder: (_, _) => const _Splash()),
+      GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
+      GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
+      // Booking is a full-screen flow above the tabs, so back returns to wherever it was opened from (Home or Doctors).
+      GoRoute(path: '/book/:id', builder: (_, s) => BookingPage(doctorId: s.pathParameters['id']!)),
+      // Profile sub-screens are also full-screen flows above the tabs, so back returns to where they were opened from.
+      GoRoute(path: '/profile/edit', builder: (_, _) => const EditProfilePage()),
+      GoRoute(path: '/profile/family', builder: (_, _) => const FamilyPage()),
+      GoRoute(path: '/profile/addresses', builder: (_, _) => const AddressesPage()),
+      GoRoute(path: '/profile/addresses/new', builder: (_, _) => const AddressFormPage()),
+      GoRoute(path: '/profile/addresses/:id', builder: (_, s) => AddressFormPage(addressId: s.pathParameters['id'])),
+      StatefulShellRoute.indexedStack(
+        builder: (_, _, shell) => _Shell(shell: shell),
+        branches: [
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/home', builder: (_, _) => const HomePage()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/doctors', builder: (_, s) => DoctorsPage(initialQuery: s.uri.queryParameters['q'])),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/appointments', builder: (_, _) => const AppointmentsPage()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/health',
+              builder: (_, s) => HealthPage(initialKind: VitalKind.fromCode(s.uri.queryParameters['kind'])),
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/profile', builder: (_, _) => const ProfilePage()),
+          ]),
+        ],
+      ),
+    ],
+  );
+  ref.onDispose(router.dispose);
+  return router;
+});
+
+class _Splash extends StatelessWidget {
+  const _Splash();
+  @override
+  Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
+}
+
+class _Shell extends StatelessWidget {
+  const _Shell({required this.shell});
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: shell,
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: shell.currentIndex,
+          onDestinationSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+            NavigationDestination(icon: Icon(Icons.medical_services_outlined), selectedIcon: Icon(Icons.medical_services), label: 'Doctors'),
+            NavigationDestination(icon: Icon(Icons.event_outlined), selectedIcon: Icon(Icons.event), label: 'Visits'),
+            NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart), label: 'My health'),
+            NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
+          ],
+        ),
+      );
+}

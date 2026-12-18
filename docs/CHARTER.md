@@ -1,0 +1,130 @@
+﻿# CareConnect: Telehealth and Clinic Booking (Project Charter)
+
+Working name: **CareConnect**. Status: finalised scope, v0.1.
+
+## 1. Problem
+Patients in smaller cities struggle to find a doctor, book a slot, consult remotely and keep their records and prescriptions in one place. Clinics juggle phone calls, paper slips and WhatsApp.
+
+## 2. Users and apps (Flutter)
+| App | Users | Platforms |
+|---|---|---|
+| Patient app | Patients, family members | Android, iOS |
+| Doctor app | Doctors, clinic staff | Android, iOS, Web |
+| Admin console | Clinic admin, support | Web (Flutter Web) |
+
+## 3. MVP scope
+**In:** sign-up/login with roles, doctor profiles and weekly availability, slot search and booking with payment hold, video consultation, consult notes, e-prescription (PDF), medical record timeline with file upload, notifications and reminders, invoices.
+**Out (later):** insurance, pharmacy ordering, lab integration, ABDM/FHIR export, multi-clinic chains, AI summaries.
+
+## 4. Services
+| Service | Owns | Talks to |
+|---|---|---|
+| **Gateway/BFF** | nothing (stateless) | all, via REST/gRPC |
+| **Identity** | users, roles, consent, devices (authn by Keycloak) | all via JWT |
+| **Scheduling** | doctors' availability, slots, appointments | emits appointment events |
+| **Video** | consult sessions, room tokens (LiveKit SFU) | consumes appointment events |
+| **Records** | encounters, notes, documents, access audit | stores files in object storage |
+| **Prescription** | prescriptions, drug catalog, PDF generation | emits PrescriptionIssued |
+| **Billing** | fees, payment intents, invoices, refunds | payment gateway webhooks |
+| **Notification** | templates, push/SMS/email delivery log | pure event consumer |
+
+Each service has its own database and publishes events through a transactional outbox to RabbitMQ.
+
+## 5. Key events (contracts in `contracts/events`)
+`AppointmentHeld`, `AppointmentConfirmed`, `AppointmentCancelled`, `ConsultStarted`, `ConsultEnded`, `PrescriptionIssued`, `InvoiceCreated`, `PaymentReceived`, `PaymentFailed`, `RecordAccessed`.
+
+## 6. Core flows
+
+### 6.1 Booking saga (choreography)
+```mermaid
+sequenceDiagram
+    participant P as Patient app
+    participant SCH as Scheduling
+    participant BUS as RabbitMQ
+    participant BIL as Billing
+    participant NOT as Notification
+    P->>SCH: POST /appointments (slot, Idempotency-Key)
+    SCH->>SCH: tx: slot HELD for 10 min + outbox
+    SCH-)BUS: AppointmentHeld
+    BUS-)BIL: AppointmentHeld
+    BIL->>BIL: create payment intent
+    BIL-->>P: payment sheet (via BFF)
+    P->>BIL: pays (gateway)
+    BIL-)BUS: PaymentReceived
+    BUS-)SCH: PaymentReceived
+    SCH->>SCH: HELD to CONFIRMED + outbox
+    SCH-)BUS: AppointmentConfirmed
+    BUS-)NOT: AppointmentConfirmed
+    NOT->>P: push and reminder schedule
+    Note over SCH: Hold expires or PaymentFailed: release slot, emit AppointmentCancelled
+```
+
+### 6.2 Video consult
+```mermaid
+sequenceDiagram
+    participant PA as Patient app
+    participant DA as Doctor app
+    participant VID as Video service
+    participant LK as LiveKit SFU
+    participant REC as Records
+    PA->>VID: POST /sessions/join (appointmentId)
+    VID->>VID: check read-model: CONFIRMED, caller is participant, within window
+    VID-->>PA: short-lived LiveKit token
+    DA->>VID: join (same checks)
+    PA->>LK: WebRTC (SRTP encrypted)
+    DA->>LK: WebRTC
+    DA->>VID: end consult
+    VID-)REC: ConsultEnded (via bus)
+    REC->>REC: create encounter draft
+    DA->>REC: add notes, then Prescription issued
+```
+
+## 7. Appointment state machine
+`HELD â†’ CONFIRMED â†’ IN_CONSULT â†’ COMPLETED`; `HELD â†’ EXPIRED`; `CONFIRMED â†’ CANCELLED | NO_SHOW`. Implemented and unit-tested in `services/scheduling/src/domain`.
+
+## 8. Security, privacy and compliance (health data is the highest-risk category)
+- No PHI (diagnosis, drug names, free-text notes) in push payloads, logs, analytics or crash reports.
+- Records are encrypted at rest; documents in private object storage with short-lived signed URLs.
+- **Every read of a patient record writes an immutable audit entry** (`RecordAccessed`), visible to the patient.
+- Explicit consent screen; per-doctor access grants; patient can revoke and request deletion.
+- Role-based access: patient sees own data only; doctor sees only patients with an appointment or grant; admin sees no clinical content.
+- Mobile: biometric lock, secure storage, screenshot block on record and consult screens, certificate pinning.
+- Video: WebRTC DTLS-SRTP; tokens expire quickly and are scoped to one room.
+- Verify the legal basis for your market before launch with a qualified professional. For India, review the Telemedicine Practice Guidelines (2020), the DPDP Act (2023) and doctor registration verification (NMC). For the US, HIPAA. This charter is not legal advice.
+
+## 9. Flutter concepts this project exercises
+Adaptive UI (mobile/web), role-based routing with go_router guards, Riverpod state, Drift offline cache of appointments and records, forms with validation (intake, notes), camera and file upload, WebRTC via `livekit_client`, platform channels (screenshot block, call-style notifications), local and push notifications, PDF viewing and generation, payments SDK, biometrics, deep links (join consult), animations and custom painting (vitals charts), i18n (English/Hindi), accessibility, isolates (PDF/image work), flavors, CI/CD and store release.
+
+## 10. Build phases
+| Phase | Deliverable |
+|---|---|
+| 0 | Repo, compose stack, CI, contracts, ADRs (this scaffold) |
+| 1 | Identity (Keycloak realm, roles) and Flutter login with role routing |
+| 2 | Scheduling: availability, slots, booking, state machine; patient and doctor lists |
+| 3 | Event bus, outbox relay (done: Mongo transport live, RabbitMQ transport written but unrun); Notification service (not started) |
+| 4 | Billing and booking saga, payment sandbox (done: sandbox only, no real gateway or webhook yet) |
+| 5 | Video service and consult screen |
+| 6 | Records and audit trail, file uploads |
+| 7 | Prescription and PDF |
+| 8 | Observability (traces), security review, load and chaos tests |
+| 9 | Admin console, i18n, accessibility, pilot with a real clinic |
+
+## 11. Success criteria
+1. A patient books, pays, joins video and receives a prescription PDF end to end.
+2. Two patients racing for one slot: exactly one wins (DB-enforced).
+3. Killing Notification does not block booking; events deliver after recovery.
+4. Every record read appears in the patient's access log.
+5. Contract tests fail CI on breaking API or event changes.
+
+## 12. Stack decisions (ADR-001)
+NestJS (TypeScript) services, MongoDB per service (database-per-service; a standalone server is enough because no transactions are used, the outbox event lives in the same document as the state change; Compass as the GUI; Atlas free tier is an option), RabbitMQ in production behind a small event-bus interface (a MongoDB-backed transport stands in for it in local dev, since Docker is not installed), a small in-house Identity service issuing JWTs (Keycloak is too heavy for 8 GB dev machines), MinIO (S3-compatible, optional), LiveKit (cloud free tier), OpenTelemetry. MongoDB 6+ is required for the partial-index guarantee that prevents double booking. Flutter with Riverpod, go_router, Drift, Dio, generated OpenAPI client, Melos monorepo.
+
+## 13. ADR-002: family members, addresses, booking for someone else
+- **Who owns the data:** Identity owns the person's profile, family members and addresses (`profile_members`, `profile_addresses`). They are account data, not clinical data, and every query is scoped by the user id in the token, so one person's id is never readable by another (404, not 403, so ids cannot be probed).
+- **Client-chosen ids:** the app generates the UUID of a new member or address. A retry after a lost connection then returns the same record instead of creating a duplicate, with no idempotency-key table. An id that belongs to someone else is a 409.
+- **Booking for a family member copies a snapshot** `{id, name, relation}` onto the appointment instead of Scheduling looking the member up in Identity. This keeps services decoupled (Scheduling works with Identity down) and keeps history stable if the member is renamed or removed. The client supplies it; the worst a caller can do is mislabel their own visit. **Names stay out of events** (tested), so Billing and future consumers never receive a relative's name; a consumer that needs one must be given a reason and a consent decision first.
+- **Birth year, not age:** members store a birth year so ages never go stale; the app asks for an age and converts.
+- **Default address = current location:** at most one default per person (partial unique index); the first address becomes the default and deleting the default promotes another. Real GPS and map pins are deferred until the app has location permission handling and a maps key.
+- **Theme:** light by default; dark mode is an explicit user choice (icon and Profile switch), saved on the device and applied before the first frame. The phone's system dark setting is intentionally not followed.
+- **Reference-app features:** anything that needs a real lab, courier, SMS or payment partner (sample collection, live tracking, OTP login, wallet top-up) will first be built against a clearly labelled simulation behind an interface, like the sandbox payment gateway, and the README keeps the list of what is real and what is simulated.
+

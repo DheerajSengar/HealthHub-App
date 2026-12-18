@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Appointment events (v1)",
+  "description": "Envelope shared by all events. Consumers must be idempotent on eventId. Contains no PHI.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "payload"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": {
+      "enum": ["AppointmentHeld", "AppointmentConfirmed", "AppointmentCancelled", "AppointmentExpired"]
+    },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "traceId": { "type": "string" },
+    "payload": {
+      "type": "object",
+      "required": ["appointmentId", "doctorId", "patientId", "startAt", "endAt"],
+      "properties": {
+        "appointmentId": { "type": "string", "format": "uuid" },
+        "doctorId": { "type": "string" },
+        "patientId": { "type": "string" },
+        "startAt": { "type": "string", "format": "date-time" },
+        "endAt": { "type": "string", "format": "date-time" },
+        "feeMinor": { "type": "integer", "description": "Amount in minor units (paise)" },
+        "currency": { "type": "string" },
+        "reason": { "type": "string", "description": "Only for cancel/expire; a code, never free text" },
+        "holdTtlMs": { "type": "integer", "description": "AppointmentHeld only: how long the slot is held for payment" }
+      }
+    }
+  }
+}

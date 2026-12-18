@@ -1,0 +1,70 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:patient_app/app/app.dart';
+import 'package:patient_app/app/theme_mode.dart';
+import 'package:patient_app/core/api/token_store.dart';
+import 'package:patient_app/core/storage/local_store.dart';
+import 'package:patient_app/features/health/health_repository.dart';
+import 'package:patient_app/providers.dart';
+
+import 'helpers.dart';
+
+final fixedNow = DateTime.utc(2030, 1, 10, 10);
+final visit = fixedNow.add(const Duration(days: 2));
+
+/// The real App (router, theme, every screen) wired to in-memory fakes, signed in as the patient "Asha".
+class Harness {
+  Harness({FakeProfileRepository? profile, ThemeMode theme = ThemeMode.light})
+      : profile = profile ?? FakeProfileRepository(),
+        initialTheme = theme;
+
+  final FakeProfileRepository profile;
+  final ThemeMode initialTheme;
+  final store = MemoryLocalStore();
+  final auth = FakeAuthRepository()..restored = patientUser;
+  final scheduling = FakeSchedulingRepository();
+  final billing = FakeBillingRepository();
+
+  Future<void> pump(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 2200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      retry: (_, _) => null,
+      overrides: [
+        tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
+        authRepositoryProvider.overrideWithValue(auth),
+        schedulingRepositoryProvider.overrideWithValue(scheduling),
+        billingRepositoryProvider.overrideWithValue(billing),
+        profileRepositoryProvider.overrideWithValue(profile),
+        healthRepositoryProvider.overrideWithValue(LocalHealthRepository(MemoryLocalStore(), 'u1')),
+        localStoreProvider.overrideWithValue(store),
+        initialThemeModeProvider.overrideWithValue(initialTheme),
+        clockProvider.overrideWithValue(() => fixedNow),
+      ],
+      child: const App(),
+    ));
+    await tester.pumpAndSettle();
+  }
+}
+
+Finder navItem(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
+
+Future<void> openTab(WidgetTester tester, String label) async {
+  await tester.tap(navItem(label));
+  await tester.pumpAndSettle();
+}
+
+/// Profile tab -> one of its rows.
+Future<void> openProfileRow(WidgetTester tester, String row) async {
+  await openTab(tester, 'Profile');
+  await tester.tap(find.text(row));
+  await tester.pumpAndSettle();
+}
+
+Future<void> goBack(WidgetTester tester) async {
+  await tester.pageBack();
+  await tester.pumpAndSettle();
+}
