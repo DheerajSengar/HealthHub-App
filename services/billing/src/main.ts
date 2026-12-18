@@ -7,10 +7,10 @@ import { corsOrigin, errorFields, hardenExpress, installShutdown, ipFloodGuard, 
 import { BILLING_EVENT_TYPES, handleAppointmentEvent } from './events';
 import { client, config, connectDb, startOutboxRelay } from './infra';
 import { log } from './log';
-import { PaymentErrorFilter, PaymentsController, WalletController } from './payments.controller';
+import { AccountController, PaymentErrorFilter, PaymentsController, WalletController } from './payments.controller';
 import { sandboxEnabled } from './provider';
 
-@Module({ controllers: [PaymentsController, WalletController] })
+@Module({ controllers: [PaymentsController, WalletController, AccountController] })
 class AppModule {}
 
 async function bootstrap() {

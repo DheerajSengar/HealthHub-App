@@ -1,8 +1,15 @@
-# Build from the REPOSITORY ROOT, because the service depends on libs/platform (a file: dependency):
+# Build from the REPOSITORY ROOT, because the service depends on libs/eventbus and libs/platform (file: dependencies):
 #   docker build -f services/assistant/Dockerfile -t careconnect/assistant .
-# The folders keep the same relative layout as in the repo (/app/libs/platform, /app/services/assistant), so the
-# "file:../../libs/platform" link in package-lock.json resolves unchanged. This service does not use the event bus.
+# The folders keep the same relative layout as in the repo (/app/libs/*, /app/services/assistant), so the
+# "file:../../libs/..." links in package-lock.json resolve unchanged.
 FROM node:24-alpine AS build
+WORKDIR /app/libs/eventbus
+COPY libs/eventbus/package*.json ./
+RUN npm ci
+COPY libs/eventbus/tsconfig.json ./
+COPY libs/eventbus/src ./src
+RUN npm run build
+
 WORKDIR /app/libs/platform
 COPY libs/platform/package*.json ./
 RUN npm ci
@@ -19,6 +26,11 @@ RUN npm run build
 
 FROM node:24-alpine
 ENV NODE_ENV=production
+WORKDIR /app/libs/eventbus
+COPY libs/eventbus/package*.json ./
+RUN npm ci --omit=dev
+COPY --from=build /app/libs/eventbus/dist ./dist
+
 WORKDIR /app/libs/platform
 COPY libs/platform/package*.json ./
 RUN npm ci --omit=dev

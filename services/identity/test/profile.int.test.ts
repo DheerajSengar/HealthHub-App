@@ -8,6 +8,7 @@ import { generateSigningKey } from '../src/keys';
 import { TokenService } from '../src/tokens';
 import { UserService } from '../src/users';
 import { ProfileService } from '../src/profile';
+import { AccountService } from '../src/account';
 import { RateLimiter } from '../src/rate-limiter';
 import { createApp } from '../src/http';
 
@@ -59,8 +60,9 @@ before(async () => {
   const users = new UserService(db, tokens, new RateLimiter(50, 60_000));
   await users.ensureIndexes();
   const profile = new ProfileService(db);
+  const account = new AccountService(db, users, { mailer: null, closingChecks: async () => ({ openVisits: 0, walletMinor: 0, currency: 'INR' }) });
   await profile.ensureIndexes();
-  app = await createApp({ users, tokens, profile });
+  app = await createApp({ users, tokens, profile, account });
   await app.listen(0);
   base = `http://127.0.0.1:${(app.getHttpServer().address() as { port: number }).port}`;
   asha = await register('asha@example.com', 'Asha Rao');

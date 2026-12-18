@@ -12,13 +12,19 @@ export interface UserDoc {
   name: string;
   passwordHash: string;
   roles: Role[];
-  status: 'active' | 'disabled';
+  /** 'deleted' is an empty marker: the person is gone, only the id is left (other services' records refer to it). */
+  status: 'active' | 'disabled' | 'deleted';
   /** Optional profile details, edited through ProfileService. */
   phone?: string;
   gender?: 'male' | 'female' | 'other';
   birthYear?: number;
   createdAt: Date;
   updatedAt: Date;
+  /** Outbox: events waiting to be published (see AccountService). Only deletion writes one today. */
+  pendingEvents?: { eventId: string; type: string; payload: Record<string, unknown>; occurredAt: Date }[];
+  hasPending?: boolean;
+  relayLockUntil?: Date;
+  purgeUntil?: Date;
 }
 export interface RefreshDoc {
   _id: string; // SHA-256 of the token
@@ -206,9 +212,18 @@ export class UserService {
   }
 
   async setStatus(userId: string, status: 'active' | 'disabled'): Promise<void> {
-    const r = await this.users.updateOne({ _id: userId }, { $set: { status, updatedAt: new Date() } });
+    const r = await this.users.updateOne({ _id: userId, status: { $ne: 'deleted' } }, { $set: { status, updatedAt: new Date() } });
     if (r.matchedCount === 0) throw new NotFoundError('User not found');
-    if (status === 'disabled') await this.refresh.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: new Date() } });
+    if (status === 'disabled') await this.revokeAllSessions(userId);
+  }
+
+  async revokeAllSessions(userId: string): Promise<void> {
+    await this.refresh.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: new Date() } });
+  }
+
+  /** Forgets wrong-password attempts from this address for this account (after a successful reset). */
+  clearLoginFailures(ip: string, email: string): void {
+    this.limiter.reset(`${ip}|${email}`);
   }
 
   async hasUser(email: string): Promise<boolean> {
@@ -219,7 +234,8 @@ export class UserService {
     await this.refresh.updateMany({ familyId, revokedAt: null }, { $set: { revokedAt: new Date() } });
   }
 
-  private async issueSession(user: UserDoc, familyId: string = randomUUID()): Promise<Session> {
+  /** Callers must have proved who the person is first (password, sign-up or refresh token). */
+  async issueSession(user: UserDoc, familyId: string = randomUUID()): Promise<Session> {
     const { token, hash } = newRefreshToken();
     const now = new Date();
     await this.refresh.insertOne({

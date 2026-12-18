@@ -13,3 +13,15 @@ export class RateLimitError extends Error {
     super('Too many attempts');
   }
 }
+
+/** An expected refusal with its own HTTP status and a stable code (the app switches on `code`, never on the message). */
+export class CodedError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}

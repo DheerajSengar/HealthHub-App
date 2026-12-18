@@ -1,7 +1,11 @@
 import './load-env'; // first: this service's own .env, before anything reads its settings
 import { MongoClient } from 'mongodb';
 import { WindowLimiter, errorFields, installShutdown } from '@careconnect/platform';
+import { createBusFromEnv } from '@careconnect/eventbus';
+import { AccountService } from './account';
+import { closingChecksFromEnv } from './closing-checks';
 import { loadSigningKey } from './keys';
+import { mailerFromEnv } from './mailer';
 import { RateLimiter } from './rate-limiter';
 import { TokenService } from './tokens';
 import { UserService } from './users';
@@ -37,6 +41,33 @@ async function bootstrap() {
   const profile = new ProfileService(db);
   await profile.ensureIndexes();
 
+  const mailer = mailerFromEnv();
+  if (!mailer) log.warn('no email provider (SMTP_URL): password reset is unavailable');
+  else if (mailer.name === 'folder') log.info('emails are written to services/identity/.dev-mail (development only)');
+  const account = new AccountService(db, users, {
+    mailer,
+    closingChecks: closingChecksFromEnv(),
+    forgotPerIp: new WindowLimiter(intSetting('RESET_REQUESTS_PER_IP_HOUR', 20), 60 * 60_000),
+  });
+  await account.ensureIndexes();
+
+  // UserDeleted goes to the other services through the event bus; the same timer finishes interrupted clean-ups.
+  const bus = await createBusFromEnv();
+  if (!bus) log.warn('EVENT_BUS=none: other services are not told about deleted accounts');
+  let working = false;
+  const housekeeping = setInterval(async () => {
+    if (working) return;
+    working = true;
+    try {
+      if (bus) await account.relayOnce((e) => bus.publish(e));
+      await account.sweepDeleted();
+    } catch (e) {
+      log.error('account housekeeping failed', errorFields(e));
+    } finally {
+      working = false;
+    }
+  }, 2000);
+
   // First admin: created once from env. Never logged; remove the variables afterwards.
   const adminEmail = process.env.ADMIN_EMAIL;
   const adminPassword = process.env.ADMIN_PASSWORD;
@@ -45,7 +76,7 @@ async function bootstrap() {
     log.info('bootstrap admin created');
   }
 
-  const app = await createApp({ users, tokens, profile }, { ready: () => db.command({ ping: 1 }) });
+  const app = await createApp({ users, tokens, profile, account }, { ready: () => db.command({ ping: 1 }) });
   const host = process.env.HOST ?? '0.0.0.0';
   await app.listen(port, host);
   log.info('listening', { host, port, issuer, database: dbName });
@@ -54,6 +85,9 @@ async function bootstrap() {
   installShutdown(
     [
       { name: 'http', close: () => app.close() },
+      { name: 'housekeeping', close: () => clearInterval(housekeeping) },
+      { name: 'emails', close: () => account.idle() },
+      { name: 'event bus', close: () => bus?.close() },
       { name: 'database', close: () => client.close() },
     ],
     log,

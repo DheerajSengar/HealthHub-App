@@ -215,3 +215,19 @@ test('feedback is stored on the answer', async () => {
   assert.equal((await call('PUT', `/messages/${m}/feedback`, p.token, { helpful: false })).status, 200);
   assert.equal((await call('GET', `/conversations/${c}`, p.token)).json.messages[1].helpful, false);
 });
+
+test('when an account is deleted the assistant forgets that person\u2019s chats and settings, and only theirs', async () => {
+  const chat = await import('../src/chat');
+  const gone = await person();
+  const stays = await person();
+  await gone.ask(randomUUID(), 'I have had fever since yesterday');
+  await stays.ask(randomUUID(), 'I have had fever since yesterday');
+  await infra.col.settings().insertOne({ _id: gone.id, aiConsent: true, at: new Date() });
+
+  await chat.forgetPerson(gone.id);
+  await chat.forgetPerson(gone.id); // twice: harmless
+  assert.equal(await infra.col.conversations().countDocuments({ userId: gone.id }), 0);
+  assert.equal(await infra.col.messages().countDocuments({ userId: gone.id }), 0);
+  assert.equal(await infra.col.settings().countDocuments({ _id: gone.id as never }), 0);
+  assert.equal((await call('GET', '/conversations', stays.token)).json.conversations.length, 1, 'someone else\u2019s chats stay');
+});

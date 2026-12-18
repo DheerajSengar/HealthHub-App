@@ -24,8 +24,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
-import { bodyErrorOf, clientErrorOf, corsOrigin, createLogger, errorFields, hardenExpress, ipFloodGuard, mountHealth, safeMessage } from '@careconnect/platform';
-import { AuthError, ConflictError, ForbiddenError, NotFoundError, RateLimitError, ValidationError } from './errors';
+import { bodyErrorOf, clientErrorOf, corsOrigin, errorFields, hardenExpress, ipFloodGuard, mountHealth, safeMessage } from '@careconnect/platform';
+import type { AccountService } from './account';
+import { AuthError, CodedError, ConflictError, ForbiddenError, NotFoundError, RateLimitError, ValidationError } from './errors';
+import { log } from './log';
 import { ProfileService } from './profile';
 import { Role, TokenService } from './tokens';
 import { UserService } from './users';
@@ -34,9 +36,10 @@ export interface Services {
   users: UserService;
   tokens: TokenService;
   profile: ProfileService;
+  account: AccountService;
 }
 const SERVICES = 'SERVICES';
-export const log = createLogger('identity');
+export { log };
 
 const Roles = (...roles: Role[]) => SetMetadata('roles', roles);
 
@@ -78,8 +81,10 @@ class ErrorFilter implements ExceptionFilter {
     let status = 500;
     let code = 'INTERNAL';
     let message = 'Something went wrong';
+    let details: Record<string, unknown> = {};
     const body = bodyErrorOf(e);
     if (body) ({ status, code, message } = body);
+    else if (e instanceof CodedError) ({ status, code, message, details } = e);
     else if (e instanceof AuthError) [status, code, message] = [401, 'INVALID_CREDENTIALS', 'Invalid credentials'];
     else if (e instanceof ValidationError) [status, code, message] = [400, 'VALIDATION', e.message];
     else if (e instanceof ConflictError) [status, code, message] = [409, 'CONFLICT', e.message];
@@ -96,7 +101,7 @@ class ErrorFilter implements ExceptionFilter {
       else log.error('unhandled error', errorFields(e));
     }
     res.set('Cache-Control', 'no-store');
-    res.status(status).json({ code, message });
+    res.status(status).json({ code, message, ...details });
   }
 }
 
@@ -137,6 +142,47 @@ class IdentityController {
   @HttpCode(204)
   async logout(@Body() body: Record<string, unknown>) {
     await this.s.users.logout(body?.refreshToken);
+  }
+
+  // ----- forgotten password (no sign-in) -----
+
+  /** 202 whether or not the address has an account: the answer must not reveal who uses a health app. */
+  @Post('v1/auth/password/forgot')
+  @HttpCode(202)
+  async forgotPassword(@Body() body: Record<string, unknown>, @Req() req: AuthedRequest) {
+    await this.s.account.forgotPassword(body?.email, req.ip ?? 'unknown');
+    return { message: 'If that address has an account, a code is on its way.' };
+  }
+
+  @Post('v1/auth/password/reset')
+  @HttpCode(204)
+  async resetPassword(@Body() body: Record<string, unknown>, @Req() req: AuthedRequest) {
+    await this.s.account.resetPassword(body?.email, body?.code, body?.newPassword, req.ip ?? 'unknown');
+  }
+
+  // ----- the account itself -----
+
+  @Post('v1/me/password')
+  @UseGuards(AuthGuard)
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  changePassword(@Req() req: AuthedRequest, @Body() body: Record<string, unknown>) {
+    return this.s.account.changePassword(req.user!.id, body?.currentPassword, body?.newPassword);
+  }
+
+  @Post('v1/me/sign-out-everywhere')
+  @UseGuards(AuthGuard)
+  @HttpCode(204)
+  async signOutEverywhere(@Req() req: AuthedRequest) {
+    await this.s.account.signOutEverywhere(req.user!.id);
+  }
+
+  /** POST, not DELETE: it needs the password in the body, and some proxies drop the body of a DELETE. */
+  @Post('v1/me/delete')
+  @UseGuards(AuthGuard)
+  @HttpCode(204)
+  async deleteAccount(@Req() req: AuthedRequest, @Body() body: Record<string, unknown>) {
+    await this.s.account.deleteAccount(req.user!.id, req.headers['authorization']!.slice(7), body ?? {});
   }
 
   @Get('v1/me')

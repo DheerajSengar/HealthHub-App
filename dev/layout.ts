@@ -15,7 +15,7 @@ export const SERVICE_NAMES = ['identity', 'scheduling', 'billing', 'assistant'] 
 export type ServiceName = (typeof SERVICE_NAMES)[number];
 
 export const SERVICES: Record<ServiceName, { port: number; collections: string[] }> = {
-  identity: { port: 3002, collections: ['users', 'refresh_tokens', 'profile_members', 'profile_addresses'] },
+  identity: { port: 3002, collections: ['users', 'refresh_tokens', 'profile_members', 'profile_addresses', 'password_resets'] },
   scheduling: { port: 3001, collections: ['appointments', 'doctor_settings', 'processed_events'] },
   billing: { port: 3003, collections: ['payments', 'wallets'] },
   assistant: { port: 3004, collections: ['conversations', 'messages', 'assistant_settings'] },

@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
+    "@careconnect/eventbus": "file:../../libs/eventbus",
     "@careconnect/platform": "file:../../libs/platform",
     "@nestjs/common": "^12.7.3",
     "@nestjs/core": "^12.7.3",

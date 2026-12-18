@@ -21,6 +21,7 @@ import { bodyErrorOf, clientErrorOf, errorFields, safeMessage } from '@careconne
 import { AuthGuard, AuthUser, Roles } from './auth';
 import { log } from './log';
 import * as repo from './repository';
+import { openVisitsOf } from './user-events';
 import { IllegalTransitionError, MAX_FEE_MINOR, withinBookingHorizon } from './domain/appointment';
 import { AvailabilityRule } from './domain/slots';
 import { parseForMember } from './domain/for-member';
@@ -129,6 +130,13 @@ export class AppointmentsController {
       throw new BadRequestException((e as Error).message);
     }
     return repo.book(req.user.id, body.doctorId, startAt, key, forMember);
+  }
+
+  /** Used by Identity when the person asks to delete their account. Always the caller's own. */
+  @Get('account/closing')
+  @Roles('patient')
+  async closing(@Req() req: { user: AuthUser }) {
+    return { openVisits: await openVisitsOf(req.user.id) };
   }
 
   @Get('appointments/mine')

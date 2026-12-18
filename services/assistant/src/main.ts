@@ -2,6 +2,8 @@ import './load-env'; // first: this service's own .env, before anything reads it
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { NonRetryableError, createBusFromEnv } from '@careconnect/eventbus';
+import { forgetPerson } from './chat';
 import { corsOrigin, errorFields, hardenExpress, installShutdown, ipFloodGuard, mountHealth } from '@careconnect/platform';
 import { AssistantController, AssistantErrorFilter } from './assistant.controller';
 import { client, config, connectDb } from './infra';
@@ -17,6 +19,16 @@ async function bootstrap() {
   log.info(aiWriter() ? 'AI answers on (only for people who agreed)' : 'AI answers off: replies come straight from the health guide');
   if (!KNOWLEDGE.reviewed) log.warn('the health guide has NOT been reviewed by a doctor: not ready for real patients');
 
+  // Identity announces deleted accounts; this service forgets that person's chats and settings.
+  const bus = await createBusFromEnv();
+  if (bus) {
+    await bus.subscribe('assistant', ['UserDeleted'], async (e) => {
+      const id = e.payload?.userId;
+      if (typeof id !== 'string') throw new NonRetryableError('malformed UserDeleted event');
+      await forgetPerson(id);
+    });
+  } else log.warn('EVENT_BUS=none: chats of deleted accounts are not removed');
+
   const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
   const http = app.getHttpAdapter().getInstance();
   hardenExpress(http, { service: 'assistant', log });
@@ -27,7 +39,10 @@ async function bootstrap() {
 
   await app.listen(config.port, config.host);
   log.info('listening', { host: config.host, port: config.port, database: config.mongoDb });
-  installShutdown([{ name: 'http', close: () => app.close() }, { name: 'database', close: () => client.close() }], log);
+  installShutdown(
+    [{ name: 'http', close: () => app.close() }, { name: 'event bus', close: () => bus?.close() }, { name: 'database', close: () => client.close() }],
+    log,
+  );
 }
 
 bootstrap().catch((e) => {

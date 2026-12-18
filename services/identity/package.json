@@ -8,16 +8,18 @@
     "start": "node dist/main.js",
     "dev": "tsx watch src/main.ts",
     "test": "tsx --test \"src/**/*.test.ts\"",
-    "test:int": "tsx --test test/identity.int.test.ts test/profile.int.test.ts test/hardening.int.test.ts",
+    "test:int": "tsx --test test/identity.int.test.ts test/profile.int.test.ts test/hardening.int.test.ts test/account.int.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@careconnect/eventbus": "file:../../libs/eventbus",
     "@careconnect/platform": "file:../../libs/platform",
     "@nestjs/common": "^12.7.3",
     "@nestjs/core": "^12.7.3",
     "@nestjs/platform-express": "^12.7.3",
     "jose": "^5.9.0",
     "mongodb": "^7.10.1",
+    "nodemailer": "^10.6.7",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },

@@ -40,9 +40,9 @@ before(async () => {
 
   const { NestFactory } = require('@nestjs/core');
   const { Module } = require('@nestjs/common');
-  const { PaymentsController, WalletController, PaymentErrorFilter } = await import('../src/payments.controller');
+  const { AccountController, PaymentsController, WalletController, PaymentErrorFilter } = await import('../src/payments.controller');
   class TestModule {}
-  Module({ controllers: [PaymentsController, WalletController] })(TestModule);
+  Module({ controllers: [PaymentsController, WalletController, AccountController] })(TestModule);
   app = await NestFactory.create(TestModule, { logger: ['error'] });
   app.useGlobalFilters(new PaymentErrorFilter());
   await app.listen(0);
@@ -268,4 +268,28 @@ test('production without a gateway: 501, nothing charged, and unknown errors nev
     process.env.NODE_ENV = 'test';
     providerMod.resetProvider();
   }
+});
+
+// ------------------------------------------------------------------ deleting an account
+test('closing check reports the caller\u2019s own wallet; UserDeleted removes the wallet but keeps payment records', async () => {
+  const wallet = await import('../src/wallet');
+  const { onUserDeleted } = await import('../src/user-events');
+  const me = 'closing-' + randomUUID();
+  const t = await signWith(me, ['patient']);
+  assert.deepEqual(await (await call('GET', '/v1/account/closing', t)).json(), { walletMinor: 0, currency: 'INR' }, 'no wallet yet: nothing to give up');
+  assert.equal((await call('GET', '/v1/account/closing')).status, 401);
+  assert.equal((await call('GET', '/v1/account/closing', await signWith('doc-9', ['doctor']))).status, 403);
+
+  await wallet.applyEntry(me, { key: 'reward:1', kind: 'REWARD', amountMinor: 7500 });
+  await wallet.applyEntry('someone-else', { key: 'reward:1', kind: 'REWARD', amountMinor: 999 });
+  assert.deepEqual(await (await call('GET', '/v1/account/closing', t)).json(), { walletMinor: 7500, currency: 'INR' });
+
+  const appointmentId = await held(me);
+  const evt = { eventId: randomUUID(), type: 'UserDeleted', version: 1, occurredAt: new Date().toISOString(), payload: { userId: me, walletGivenUpMinor: 7500 } };
+  await onUserDeleted(evt);
+  await onUserDeleted(evt); // twice: harmless
+  assert.equal(await infra.col.wallets().countDocuments({ _id: me }), 0);
+  assert.equal((await infra.col.wallets().findOne({ _id: 'someone-else' }))?.balanceMinor, 999, 'other wallets are untouched');
+  assert.equal(await infra.col.payments().countDocuments({ appointmentId }), 1, 'payment records stay (they hold ids only)');
+  await assert.rejects(() => onUserDeleted({ ...evt, payload: {} }), /malformed/);
 });

@@ -274,3 +274,31 @@ test('an oversized body is 413 and malformed JSON is 400 with a fixed message (t
   assert.doesNotMatch(text, /do-not-echo|SyntaxError|node_modules/);
   assert.equal(JSON.parse(text).message, 'The request body is not valid JSON');
 });
+
+// ------------------------------------------------------------------ deleting an account (Identity asks; the event follows)
+test('closing check counts upcoming and unpaid-but-held visits, only the caller\u2019s own; UserDeleted anonymises the rest', async () => {
+  const me = 'closing-1';
+  const member = { id: randomUUID(), name: 'Little Meera', relation: 'child' };
+  const first = await book(me, 'docC', at(13, '16:30'), randomUUID(), member);
+  assert.equal(first.status, 201);
+  const mine = await first.json();
+  assert.equal((await book('closing-other', 'docB', at(13, '16:30'))).status, 201); // someone else's visit must not count
+  const closing = async (who: string) => (await call('GET', '/v1/account/closing', await as(who))).json();
+  assert.deepEqual(await closing(me), { openVisits: 1 }, 'a held visit counts');
+  assert.equal((await call('GET', '/v1/account/closing', await as('docA', 'doctor'))).status, 403, 'patients only');
+  assert.equal((await call('GET', '/v1/account/closing')).status, 401);
+
+  await repo.transition(mine.id, 'CONFIRMED', { actorRole: 'system' });
+  assert.deepEqual(await closing(me), { openVisits: 1 }, 'a confirmed visit counts');
+  await repo.transition(mine.id, 'CANCELLED', { actorRole: 'patient', actorId: me });
+  assert.deepEqual(await closing(me), { openVisits: 0 }, 'a cancelled one does not');
+
+  const { onUserDeleted } = await import('../src/user-events');
+  const evt = { eventId: randomUUID(), type: 'UserDeleted', version: 1, occurredAt: new Date().toISOString(), payload: { userId: me } };
+  await onUserDeleted(evt);
+  await onUserDeleted(evt); // delivered twice: harmless
+  const doc = await infra.col.appointments().findOne({ _id: mine.id });
+  assert.equal(doc?.forMember, null, 'the family member\u2019s name is gone');
+  assert.equal(doc?.status, 'CANCELLED', 'the clinic\u2019s record of what happened stays');
+  await assert.rejects(() => onUserDeleted({ ...evt, payload: {} }), /malformed/);
+});

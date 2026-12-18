@@ -91,6 +91,18 @@ export class PaymentsController {
   }
 }
 
+/** Used by Identity when the person asks to delete their account. Always the caller's own wallet. */
+@Controller('v1/account')
+@UseGuards(AuthGuard)
+export class AccountController {
+  @Get('closing')
+  @Roles('patient')
+  async closing(@Req() req: { user: AuthUser }) {
+    const w = await wallet.getWallet(req.user.id, 1);
+    return { walletMinor: w.balanceMinor, currency: w.currency };
+  }
+}
+
 @Controller('v1/wallet')
 @UseGuards(AuthGuard)
 export class WalletController {

@@ -75,10 +75,14 @@ services:
       # using a throwaway one. `node infra/make-dev-key.js` creates a dev key in infra/.env (never committed).
       # In real environments inject the key from a secret manager.
       IDENTITY_PRIVATE_KEY_PEM: ${IDENTITY_PRIVATE_KEY_PEM:-}
+      AMQP_URL: amqp://careconnect:dev_only_password@rabbitmq:5672
+      SCHEDULING_URL: http://scheduling:3001
+      BILLING_URL: http://billing:3003
       # First admin (remove after first start): ADMIN_EMAIL / ADMIN_PASSWORD
     ports: ["127.0.0.1:3002:3002"]
     depends_on:
       mongo: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
 
   scheduling:
     build: { context: .., dockerfile: services/scheduling/Dockerfile }
@@ -124,12 +128,14 @@ services:
       JWKS_URL: http://identity:3002/.well-known/jwks.json
       MONGO_URL: mongodb://mongo:27017/?directConnection=true
       MONGO_DB: careconnect_assistant
+      AMQP_URL: amqp://careconnect:dev_only_password@rabbitmq:5672
       # AI answers are off. To turn them on set both in infra/.env (never commit a key): see services/assistant/.env.example
       ASSISTANT_AI: ${ASSISTANT_AI:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports: ["127.0.0.1:3004:3004"]
     depends_on:
       mongo: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
 
 volumes:
   mongodata:

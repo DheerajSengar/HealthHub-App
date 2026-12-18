@@ -85,6 +85,12 @@ export async function deleteAll(userId: string) {
   await col.messages().deleteMany({ userId });
 }
 
+/** Everything the assistant holds about a person: chats AND their consent setting. Used when the account is deleted. */
+export async function forgetPerson(userId: string) {
+  await deleteAll(userId);
+  await col.settings().deleteOne({ _id: userId });
+}
+
 export async function feedback(userId: string, rawId: string, helpful: unknown) {
   const id = uuid(rawId, 'id');
   if (typeof helpful !== 'boolean') throw new ChatError(400, 'INVALID_INPUT', 'helpful must be true or false');

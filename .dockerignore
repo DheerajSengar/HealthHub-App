@@ -6,6 +6,7 @@
 **/.env.*
 **/.dev-keys
 **/.dev-data
+**/.dev-mail
 
 # Rebuilt inside the image
 **/node_modules

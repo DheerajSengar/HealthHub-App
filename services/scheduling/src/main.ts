@@ -9,6 +9,7 @@ import { client, config, connectDb, startOutboxRelay } from './infra';
 import { log } from './log';
 import { PAYMENT_EVENT_TYPES, handlePaymentEvent } from './payment-events';
 import { closeStaleVisits, expireStaleHolds } from './repository';
+import { USER_EVENT_TYPES, onUserDeleted } from './user-events';
 
 @Module({ controllers: [AppointmentsController] })
 class AppModule {}
@@ -19,7 +20,7 @@ async function bootstrap() {
   const bus = await createBusFromEnv();
   let stopRelay = () => {};
   if (bus) {
-    await bus.subscribe('scheduling', PAYMENT_EVENT_TYPES, handlePaymentEvent);
+    await bus.subscribe('scheduling', [...PAYMENT_EVENT_TYPES, ...USER_EVENT_TYPES], (e) => (e.type === 'UserDeleted' ? onUserDeleted(e) : handlePaymentEvent(e)));
     stopRelay = startOutboxRelay(bus);
   } else {
     log.warn('EVENT_BUS=none: events stay in the outbox and nothing is consumed');
