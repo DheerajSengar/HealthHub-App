@@ -6,7 +6,7 @@
 // It only creates throwaway users (`apicheck-*@careconnect.test`) and doctors, and cleans up the holds it makes.
 // Dev only: it logs in as the seeded admin with the public dev password, so it refuses non-local hosts.
 import { createPrivateKey, createSign, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ADMIN_EMAIL, DEV_PASSWORD } from './seed';
 
@@ -626,6 +626,92 @@ async function assistant() {
   check('the history can be deleted', (await api('DELETE', `${A}/conversations`, { token: patientA.token })).status === 204 && (await api('GET', `${A}/conversations`, { token: patientA.token })).json.conversations.length === 0);
 }
 
+/** The newest emailed reset code for an address. Development writes emails into a folder instead of sending them. */
+function latestResetCode(email: string): string | undefined {
+  const dir = join(__dirname, '..', 'services', 'identity', '.dev-mail');
+  if (!existsSync(dir)) return undefined;
+  for (const f of readdirSync(dir).sort().reverse()) {
+    const text = readFileSync(join(dir, f), 'utf8');
+    if (text.startsWith(`To: ${email}\n`) && /reset code/i.test(text)) return /\b(\d{6})\b/.exec(text)?.[1];
+  }
+  return undefined;
+}
+
+async function account() {
+  section('Identity: password reset, change, sign out everywhere, delete account');
+  const NEW = `N3w!Password-${RUN}`;
+  const u = await register('acct');
+  const forgot = (email: string) => api('POST', `${IDENTITY}/v1/auth/password/forgot`, { body: { email } });
+
+  const known = await forgot(u.email);
+  const stranger = await forgot(newEmail('nobody'));
+  check('forgot-password answers 202 with the same body for a real and an unknown address', known.status === 202 && stranger.status === 202 && JSON.stringify(known.json) === JSON.stringify(stranger.json), `(${known.status}/${stranger.status})`);
+  check('forgot-password with a malformed address is 400', (await forgot('nope')).status === 400);
+  const code = await until(async () => latestResetCode(u.email), 8_000);
+  check('the reset code is "emailed" (written to services/identity/.dev-mail in development)', !!code);
+  check('the code is never in the API response', !!code && !known.text.includes(code));
+
+  const reset = (c: string, pw = NEW) => api('POST', `${IDENTITY}/v1/auth/password/reset`, { body: { email: u.email, code: c, newPassword: pw } });
+  const wrong = await reset(code === '000000' ? '111111' : '000000');
+  check('a wrong code is 400 RESET_CODE_INVALID', wrong.status === 400 && wrong.json?.code === 'RESET_CODE_INVALID', `(${wrong.status})`);
+  check('a code with letters is the same 400', (await reset('abcdef')).status === 400);
+  check('a too-short new password is 400', (await reset(code ?? '000000', 'short')).status === 400);
+  check('the right code resets the password (204)', (await reset(code ?? '000000')).status === 204);
+  check('the same code cannot be used twice', (await reset(code ?? '000000', `${NEW}x`)).status === 400);
+  check('the old password no longer works (401)', (await api('POST', `${IDENTITY}/v1/auth/login`, { body: { email: u.email, password: STRONG } })).status === 401);
+  check('sessions from before the reset were ended', (await api('POST', `${IDENTITY}/v1/auth/refresh`, { body: { refreshToken: u.refresh } })).status === 401);
+  const a = await loginAs(u.email, NEW);
+
+  const change = (token: string, currentPassword: string, newPassword: string) => api('POST', `${IDENTITY}/v1/me/password`, { token, body: { currentPassword, newPassword } });
+  const badChange = await change(a.token, 'definitely-not-it', `${NEW}2`);
+  check('changing the password with a wrong current one is 403 WRONG_PASSWORD (not 401: that would sign the person out)', badChange.status === 403 && badChange.json?.code === 'WRONG_PASSWORD', `(${badChange.status})`);
+  check('the new password must differ from the current one', (await change(a.token, NEW, NEW)).status === 400);
+  const other = await loginAs(u.email, NEW); // a second device
+  const changed = await change(a.token, NEW, `${NEW}2`);
+  check('changing the password works and returns a fresh session for this device', changed.status === 200 && !!changed.json?.refreshToken);
+  check('the other device was signed out by the change', (await api('POST', `${IDENTITY}/v1/auth/refresh`, { body: { refreshToken: other.refresh } })).status === 401);
+  check('this device stays signed in', (await api('POST', `${IDENTITY}/v1/auth/refresh`, { body: { refreshToken: changed.json.refreshToken } })).status === 200);
+  check('changing the password needs a sign-in (401)', (await change('', NEW, NEW)).status === 401);
+
+  const b = await loginAs(u.email, `${NEW}2`);
+  check('sign out everywhere is 204', (await api('POST', `${IDENTITY}/v1/me/sign-out-everywhere`, { token: b.token })).status === 204);
+  check('and every refresh token is dead', (await api('POST', `${IDENTITY}/v1/auth/refresh`, { body: { refreshToken: b.refresh } })).status === 401);
+
+  // ---- deleting an account, end to end across the services (a throwaway person only)
+  const d = await register('del');
+  const asD = (p: string) => `${ASSISTANT}/v1/assistant${p}`;
+  check('a family member and a chat exist before deletion', (await api('POST', `${IDENTITY}/v1/me/members`, { token: d.token, body: { id: randomUUID(), name: 'Deleted Child', relation: 'child', gender: 'female', birthYear: 2016 } })).status === 201
+    && (await api('POST', asD('/messages'), { token: d.token, body: { conversationId: randomUUID(), messageId: randomUUID(), text: 'I have had fever since yesterday' } })).status === 200);
+  const topupId = randomUUID();
+  check('test money in the wallet', (await api('POST', `${BILLING}/v1/wallet/topups`, { token: d.token, body: { topupId, amountMinor: 20_000 } })).status === 200);
+
+  const slots = await slotsOf(d.token, doctor1.id);
+  const visit = await book(d.token, doctor1.id, slots[slots.length - 4]);
+  check('a visit is booked', visit.status === 201, `(${visit.status})`);
+  const del = (body: unknown, token = d.token) => api('POST', `${IDENTITY}/v1/me/delete`, { token, body });
+  const blocked = await del({ password: STRONG });
+  check('deletion is refused while a visit is held or booked (409 UPCOMING_VISITS)', blocked.status === 409 && blocked.json?.code === 'UPCOMING_VISITS', `(${blocked.status} ${blocked.text})`);
+  check('...and the account is untouched', (await api('GET', `${IDENTITY}/v1/me`, { token: d.token })).status === 200);
+  check('the visit can be cancelled', (await api('POST', `${SCHEDULING}/v1/appointments/${visit.json.id}/cancel`, { token: d.token })).status === 201);
+
+  const money = await del({ password: STRONG });
+  check('deletion is refused while there is wallet money and says how much (409 WALLET_NOT_EMPTY)', money.status === 409 && money.json?.code === 'WALLET_NOT_EMPTY' && money.json?.walletMinor === 20_000, `(${money.status} ${money.text})`);
+  check('a wrong password is 403 WRONG_PASSWORD', (await del({ password: 'not-the-password', giveUpWalletMinor: 20_000 })).json?.code === 'WRONG_PASSWORD');
+  check('agreeing to a different amount does not count', (await del({ password: STRONG, giveUpWalletMinor: 100 })).status === 409);
+  const gone = await del({ password: STRONG, giveUpWalletMinor: 20_000 });
+  check('with the password and the exact amount, the account is deleted (204)', gone.status === 204, `(${gone.status} ${gone.text})`);
+
+  check('signing in fails (401)', (await api('POST', `${IDENTITY}/v1/auth/login`, { body: { email: d.email, password: STRONG } })).status === 401);
+  check('the refresh token is dead', (await api('POST', `${IDENTITY}/v1/auth/refresh`, { body: { refreshToken: d.refresh } })).status === 401);
+  check('a token still inside its 15 minutes cannot use the account (403)', (await api('GET', `${IDENTITY}/v1/me`, { token: d.token })).status === 403);
+  check('the same token cannot delete it twice', (await del({ password: STRONG })).status === 403);
+  const walletGone = await until(async () => ((await api('GET', `${BILLING}/v1/wallet`, { token: d.token })).json?.balanceMinor === 0 ? true : undefined), 15_000);
+  check('Billing removed the wallet after the event', !!walletGone);
+  const chatsGone = await until(async () => ((await api('GET', asD('/conversations'), { token: d.token })).json?.conversations?.length === 0 ? true : undefined), 15_000);
+  check('the Assistant forgot the chats after the event', !!chatsGone);
+  const again = await api('POST', `${IDENTITY}/v1/auth/register`, { body: { email: d.email, password: STRONG, name: 'Someone New' } });
+  check('the email address can be registered again, as a new person', again.status === 201 && again.json.user.id !== d.id, `(${again.status})`);
+}
 async function main() {
   console.log(`API check ${RUN}  (identity ${IDENTITY}, scheduling ${SCHEDULING}, billing ${BILLING})`);
   try {
@@ -642,6 +728,7 @@ async function main() {
   await guarded('identity auth', identityAuth);
   await guarded('identity admin', identityAdmin);
   await guarded('identity profile', identityProfile);
+  await guarded('account', account);
   await guarded('directory', directory);
   await guarded('booking', booking);
   await guarded('visit lifecycle', visitLifecycle);

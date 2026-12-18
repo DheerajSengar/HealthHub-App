@@ -43,6 +43,8 @@ export interface PaymentDoc {
   chargeLockUntil: Date | null; // blocks two simultaneous charges for the same payment
   expiresAt: Date; // when the slot hold ends
   providerRef?: string;
+  /** Hosted gateway (Razorpay): the order the app pays against. Set once; the webhook finds the payment by it. */
+  providerOrderId?: string;
   /** How it was paid. A refund goes back the same way: online payments to the gateway, wallet payments to the wallet. */
   paidVia?: 'online' | 'wallet' | 'free';
   refundRef?: string;
@@ -83,12 +85,24 @@ export interface WalletDoc {
   relayLockUntil: Date | null;
 }
 
+/** A wallet top-up through a hosted gateway. _id is chosen by the app, so a retry finds the same one. */
+export interface TopupDoc {
+  _id: string;
+  userId: string;
+  amountMinor: number;
+  orderId?: string;
+  status: 'CREATED' | 'CREDITED' | 'REFUNDED';
+  createdAt: Date;
+  lockUntil: Date | null;
+}
+
 export const client = new MongoClient(config.mongoUrl);
 let db: Db;
 
 export const col = {
   payments: () => db.collection('payments') as unknown as Collection<PaymentDoc>,
   wallets: () => db.collection('wallets') as unknown as Collection<WalletDoc>,
+  topups: () => db.collection('topups') as unknown as Collection<TopupDoc>,
 };
 
 export async function connectDb(): Promise<void> {
@@ -101,6 +115,9 @@ export async function ensureIndexes(): Promise<void> {
   // The database guarantees at most one payment per appointment, so a duplicate AppointmentHeld can't double-bill.
   await col.payments().createIndex({ appointmentId: 1 }, { unique: true, name: 'one_payment_per_appointment' });
   await col.payments().createIndex({ patientId: 1, createdAt: -1 });
+  await col.payments().createIndex({ providerOrderId: 1 }, { sparse: true, name: 'by_gateway_order' });
+  await col.topups().createIndex({ orderId: 1 }, { sparse: true, name: 'by_gateway_order' });
+  await col.topups().createIndex({ userId: 1, createdAt: -1 });
   await col.payments().createIndex({ updatedAt: 1 }, { partialFilterExpression: { hasPending: true }, name: 'pending_events' });
   await col.wallets().createIndex({ updatedAt: 1 }, { partialFilterExpression: { hasPending: true }, name: 'pending_events' });
 }

@@ -5,7 +5,7 @@ import { log } from './log';
 import { MAX_ATTEMPTS, PaymentStatus, checkPayable, onAppointmentClosed } from './domain/payment';
 import { PaymentError } from './errors';
 import { PaymentDoc, col, newEvent } from './infra';
-import { getProvider } from './provider';
+import { getProvider, isHosted } from './provider';
 import { creditRefund, releaseDebit, debitForPayment } from './wallet';
 
 export { PaymentError };
@@ -23,7 +23,7 @@ export interface Payment {
   expiresAt: string;
 }
 
-const toPayment = (d: PaymentDoc): Payment => ({
+export const toPayment = (d: PaymentDoc): Payment => ({
   id: d._id,
   appointmentId: d.appointmentId,
   status: d.status,
@@ -208,6 +208,7 @@ export async function listMine(patientId: string): Promise<Payment[]> {
 export async function pay(patientId: string, appointmentId: string, simulate?: 'success' | 'decline'): Promise<Payment> {
   const provider = getProvider();
   if (!provider) throw new PaymentError(501, 'PAYMENTS_NOT_CONFIGURED', 'Online payments are not available yet.');
+  if (isHosted(provider)) throw new PaymentError(409, 'USE_CHECKOUT', 'Pay through checkout.');
 
   const cur = await col.payments().findOne({ appointmentId, patientId });
   if (!cur) throw new PaymentError(404, 'PAYMENT_NOT_READY', 'Payment is being prepared. Try again in a moment.');

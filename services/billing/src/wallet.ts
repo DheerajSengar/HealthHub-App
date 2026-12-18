@@ -3,7 +3,7 @@ import { errorFields } from '@careconnect/platform';
 import { PaymentError } from './errors';
 import { WalletDoc, col } from './infra';
 import { log } from './log';
-import { getProvider } from './provider';
+import { getProvider, isHosted } from './provider';
 import {
   EntryKind,
   HISTORY_LIMIT,
@@ -129,6 +129,8 @@ export interface WalletEntryView {
 export interface WalletView {
   balanceMinor: number;
   currency: string;
+  /** Which gateway takes the money: 'razorpay' (real checkout in the app), 'sandbox' (test money) or null (none yet). */
+  gateway: 'razorpay' | 'sandbox' | null;
   /** True when top-ups are made with the sandbox gateway: the app labels it "test money". */
   sandbox: boolean;
   canTopUp: boolean;
@@ -141,6 +143,7 @@ function toView(w: WalletDoc | null, limit: number): WalletView {
   return {
     balanceMinor: w?.balanceMinor ?? 0,
     currency: w?.currency ?? WALLET_CURRENCY,
+    gateway: provider ? (provider.name as 'razorpay' | 'sandbox') : null,
     sandbox: provider?.name === 'sandbox',
     canTopUp: provider !== null,
     limits: { minTopupMinor: MIN_TOPUP_MINOR, maxTopupMinor: MAX_TOPUP_MINOR, maxBalanceMinor: MAX_BALANCE_MINOR },
@@ -168,6 +171,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function topUp(userId: string, body: { topupId?: unknown; amountMinor?: unknown; simulate?: unknown }): Promise<WalletView> {
   const provider = getProvider();
   if (!provider) throw new PaymentError(501, 'PAYMENTS_NOT_CONFIGURED', 'Adding money is not available yet.');
+  if (isHosted(provider)) throw new PaymentError(409, 'USE_CHECKOUT', 'Add money through checkout.');
 
   const { topupId, amountMinor, simulate } = body ?? {};
   if (typeof topupId !== 'string' || !UUID.test(topupId)) throw new PaymentError(400, 'VALIDATION', 'topupId must be a UUID');

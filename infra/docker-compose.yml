@@ -109,6 +109,10 @@ services:
       # one service runs in development mode here. A real deployment uses a real gateway and NODE_ENV=production.
       NODE_ENV: development
       PAYMENTS_SANDBOX: "1"
+      # Real gateway (test keys): set the three Razorpay values in infra/.env, which replaces the sandbox.
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       JWT_ISSUER: http://identity:3002
       JWKS_URL: http://identity:3002/.well-known/jwks.json
       MONGO_URL: mongodb://mongo:27017/?directConnection=true

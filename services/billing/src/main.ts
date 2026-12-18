@@ -7,10 +7,10 @@ import { corsOrigin, errorFields, hardenExpress, installShutdown, ipFloodGuard, 
 import { BILLING_EVENT_TYPES, handleAppointmentEvent } from './events';
 import { client, config, connectDb, startOutboxRelay } from './infra';
 import { log } from './log';
-import { AccountController, PaymentErrorFilter, PaymentsController, WalletController } from './payments.controller';
-import { sandboxEnabled } from './provider';
+import { AccountController, PaymentErrorFilter, PaymentsController, WalletController, WebhookController } from './payments.controller';
+import { getProvider } from './provider';
 
-@Module({ controllers: [PaymentsController, WalletController, AccountController] })
+@Module({ controllers: [PaymentsController, WalletController, AccountController, WebhookController] })
 class AppModule {}
 
 async function bootstrap() {
@@ -26,9 +26,10 @@ async function bootstrap() {
   } else {
     log.warn('EVENT_BUS=none: no payments will be created from bookings');
   }
-  log.info(sandboxEnabled() ? 'SANDBOX payments enabled (no real money)' : 'no payment provider: pay endpoint returns 501');
+  const gateway = getProvider(); // stops the service here when the Razorpay settings are incomplete or unsafe
+  log.info(gateway?.name === 'razorpay' ? 'Razorpay gateway enabled' : gateway ? 'SANDBOX payments enabled (no real money)' : 'no payment provider: pay endpoint returns 501');
 
-  const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
+  const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'], rawBody: true }); // rawBody: the webhook signature covers the exact bytes
   const http = app.getHttpAdapter().getInstance();
   hardenExpress(http, { service: 'billing', log });
   // A coarse flood guard per address; real per-account limits live with their routes.

@@ -19,6 +19,7 @@ import {
 import { bodyErrorOf, clientErrorOf, errorFields, safeMessage } from '@careconnect/platform';
 import { AuthGuard, AuthUser, Roles } from './auth';
 import { log } from './log';
+import { confirmCheckout, confirmTopup, gatewayName, handleWebhook, startCheckout, startTopup } from './hosted';
 import * as repo from './repository';
 import * as wallet from './wallet';
 
@@ -82,6 +83,29 @@ export class PaymentsController {
     return repo.pay(req.user.id, appointmentId, simulate);
   }
 
+  /** Which gateway the app should use for online payments ('razorpay', 'sandbox', or null when there is none). */
+  @Get('payments/config')
+  @Roles('patient')
+  config() {
+    return { gateway: gatewayName() };
+  }
+
+  /** Razorpay: creates the order and returns what the app needs to open checkout. Safe to call again for the same visit. */
+  @Post('payments/by-appointment/:appointmentId/checkout')
+  @Roles('patient')
+  @HttpCode(200)
+  checkout(@Req() req: { user: AuthUser }, @Param('appointmentId', ParseUUIDPipe) appointmentId: string) {
+    return startCheckout(req.user.id, appointmentId);
+  }
+
+  /** Razorpay: the app hands over the signed result of checkout. The server re-checks it with the gateway before it believes it. */
+  @Post('payments/by-appointment/:appointmentId/confirm')
+  @Roles('patient')
+  @HttpCode(200)
+  confirm(@Req() req: { user: AuthUser }, @Param('appointmentId', ParseUUIDPipe) appointmentId: string, @Body() body: Record<string, unknown>) {
+    return confirmCheckout(req.user.id, appointmentId, body);
+  }
+
   /** Pays the whole amount from the person's wallet instead of a card. */
   @Post('payments/by-appointment/:appointmentId/pay-with-wallet')
   @Roles('patient')
@@ -113,11 +137,40 @@ export class WalletController {
     return wallet.getWallet(req.user.id, limit === undefined ? 100 : Number(limit));
   }
 
+  /** Razorpay: starts a top-up (creates the order). The app sends the same `topupId` on every retry. */
+  @Post('topups/checkout')
+  @Roles('patient')
+  @HttpCode(200)
+  topUpCheckout(@Req() req: { user: AuthUser }, @Body() body: { topupId?: unknown; amountMinor?: unknown }) {
+    return startTopup(req.user.id, body);
+  }
+
+  @Post('topups/confirm')
+  @Roles('patient')
+  @HttpCode(200)
+  topUpConfirm(@Req() req: { user: AuthUser }, @Body() body: Record<string, unknown>) {
+    return confirmTopup(req.user.id, body);
+  }
+
   /** Adds money. The app sends the same `topupId` on every retry of one top-up, so it is only ever added once. */
   @Post('topups')
   @Roles('patient')
   @HttpCode(200)
   topUp(@Req() req: { user: AuthUser }, @Body() body: { topupId?: unknown; amountMinor?: unknown; simulate?: unknown }) {
     return wallet.topUp(req.user.id, body);
+  }
+}
+
+/**
+ * The gateway calls this itself, so there is no token: the SIGNATURE over the raw request body is the proof. The reply
+ * is 200 as soon as the event is handled (the gateway retries anything else for a day).
+ */
+@Controller('v1/webhooks')
+export class WebhookController {
+  @Post('razorpay')
+  @HttpCode(200)
+  async razorpay(@Req() req: { rawBody?: Buffer; headers: Record<string, string | string[] | undefined> }) {
+    await handleWebhook(req.rawBody, req.headers['x-razorpay-signature']);
+    return { ok: true };
   }
 }

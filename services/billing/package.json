@@ -9,7 +9,7 @@
     "dev": "tsx watch src/main.ts",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:int": "tsx --test test/billing.int.test.ts test/wallet.int.test.ts test/http.int.test.ts test/hardening.int.test.ts"
+    "test:int": "tsx --test test/billing.int.test.ts test/wallet.int.test.ts test/http.int.test.ts test/hardening.int.test.ts test/razorpay.int.test.ts"
   },
   "dependencies": {
     "@careconnect/eventbus": "file:../../libs/eventbus",
