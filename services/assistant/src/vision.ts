@@ -68,7 +68,7 @@ export const FOOD_NOTE = 'Calories are a rough estimate from a photo: portion si
 export const MEDICINE_NOTE = 'Check the name, strength and expiry on the pack yourself. Do not start, stop or change a medicine because of this: ask your doctor or pharmacist.';
 const UNSURE_MEDICINE = 'I am not sure which medicine this is. Photograph the front of the box or strip so the name is clearly readable, or ask a pharmacist.';
 
-export const SCAN_PROMPT = `You are the photo helper inside CareConnect, a clinic-booking app in India. A person sends one photo of food or of a medicine and you describe what you can see, in simple, warm, plain English. You are not a doctor.
+export const SCAN_PROMPT = `You are the photo helper inside Health Hub, a clinic-booking app in India. A person sends one photo of food or of a medicine and you describe what you can see, in simple, warm, plain English. You are not a doctor.
 
 FOOD
 - Name each distinct dish or item you can see. For each give a portion estimated from the photo (use familiar Indian measures: katori, roti, glass, piece, plate) and its calories in kcal.

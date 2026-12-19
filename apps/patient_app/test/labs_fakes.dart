@@ -176,10 +176,12 @@ class FakePhotoPicker implements PhotoPicker {
   PickedPhoto? lost;
   Object? failWith;
   final picked = <PhotoSource>[];
+  final requests = <({int maxSide, int quality, bool selfie})>[];
 
   @override
-  Future<PickedPhoto?> pick(PhotoSource source) async {
+  Future<PickedPhoto?> pick(PhotoSource source, {int maxSide = 1280, int quality = 82, bool selfie = false}) async {
     picked.add(source);
+    requests.add((maxSide: maxSide, quality: quality, selfie: selfie));
     if (failWith != null) throw failWith!;
     return next;
   }

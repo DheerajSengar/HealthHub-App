@@ -24,7 +24,7 @@ class ReferralInfo {
   final bool rewardsEnabled;
 
   /// The message a person sends a friend. Contains the code and nothing personal.
-  String get inviteText => 'Join me on CareConnect for doctors, lab tests and health tracking. Use my referral code $code when you sign up.';
+  String get inviteText => 'Join me on Health Hub for doctors, lab tests and health tracking. Use my referral code $code when you sign up.';
 }
 
 abstract class ReferralRepository {

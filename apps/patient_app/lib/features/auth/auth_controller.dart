@@ -34,7 +34,7 @@ class AuthController extends Notifier<AuthState> {
       await ref.read(authRepositoryProvider).logout();
       throw const ApiException(
         code: 'WRONG_APP',
-        message: 'This app is for patients. Doctors and staff should use their own CareConnect app.',
+        message: 'This app is for patients. Doctors and staff should use their own Health Hub app.',
       );
     }
     state = AuthState.authenticated(user);

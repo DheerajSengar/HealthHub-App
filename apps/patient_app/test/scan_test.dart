@@ -244,7 +244,7 @@ void main() {
 
     testWidgets('a blocked camera says how to fix it and the gallery still works', (tester) async {
       final h = available(consent: true);
-      h.photos.failWith = const PhotoPickerException('Camera access is turned off for CareConnect. Turn it on in your phone settings, or choose a photo from your gallery.');
+      h.photos.failWith = const PhotoPickerException('Camera access is turned off for Health Hub. Turn it on in your phone settings, or choose a photo from your gallery.');
       await h.pump(tester);
       await openScan(tester);
       await takePhoto(tester);

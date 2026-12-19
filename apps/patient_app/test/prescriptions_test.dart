@@ -406,7 +406,7 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.textContaining('CareConnect does not change it'),
+          find.textContaining('Health Hub does not change it'),
           findsOneWidget,
         );
       },
@@ -709,7 +709,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(h.scheduler.syncs.last.items, hasLength(2));
         expect(
-          find.textContaining('Notifications are off for CareConnect'),
+          find.textContaining('Notifications are off for Health Hub'),
           findsOneWidget,
         );
       },

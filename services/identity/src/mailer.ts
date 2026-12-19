@@ -46,7 +46,7 @@ export class FolderMailer implements Mailer {
  */
 export function mailerFromEnv(env: NodeJS.ProcessEnv = process.env): Mailer | null {
   if (env.SMTP_URL) {
-    if (!env.MAIL_FROM) throw new Error('SMTP_URL is set, so MAIL_FROM is needed too (for example "CareConnect <no-reply@your-domain>")');
+    if (!env.MAIL_FROM) throw new Error('SMTP_URL is set, so MAIL_FROM is needed too (for example "Health Hub <no-reply@your-domain>")');
     if (env.NODE_ENV === 'production' && env.SMTP_URL.startsWith('smtp://') && !/[?&]requireTLS=true\b/.test(env.SMTP_URL)) {
       throw new Error('SMTP_URL must be encrypted in production: use smtps://, or smtp://...?requireTLS=true');
     }

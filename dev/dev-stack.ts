@@ -76,7 +76,7 @@ async function main() {
 
   const db = (owner: string) => targets.find((t) => t.owner === owner)?.db ?? '?';
   console.log(`
-==================== CareConnect dev stack is up ====================
+==================== Health Hub dev stack is up ====================
  Identity    http://127.0.0.1:3002      Scheduling  http://127.0.0.1:3001
  Billing     http://127.0.0.1:3003      (sandbox gateway: no real money)
  Assistant   http://127.0.0.1:3004      (health guide; AI answers only with ASSISTANT_AI=anthropic)

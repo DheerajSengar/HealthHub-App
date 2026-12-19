@@ -18,7 +18,7 @@ class App extends ConsumerWidget {
     // A medicine the doctor withdrew stops ringing.
     ref.watch(prescriptionSafetyProvider);
     return MaterialApp.router(
-        title: 'CareConnect',
+        title: 'Health Hub',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),

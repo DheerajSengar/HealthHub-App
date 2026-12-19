@@ -63,7 +63,10 @@ String? addToLabCart(WidgetRef ref, LabItem item, List<LabItem> catalog) {
 }
 
 class LabsPage extends ConsumerStatefulWidget {
-  const LabsPage({super.key});
+  const LabsPage({super.key, this.initialCategory});
+
+  /// Opened from a Home tile: start with that category chosen (ignored if the catalogue has no such category).
+  final String? initialCategory;
 
   @override
   ConsumerState<LabsPage> createState() => _LabsPageState();
@@ -71,7 +74,7 @@ class LabsPage extends ConsumerStatefulWidget {
 
 class _LabsPageState extends ConsumerState<LabsPage> {
   String _query = '';
-  String? _category;
+  late String? _category = widget.initialCategory;
 
   List<LabItem> _visible(List<LabItem> all) {
     final q = _query.trim().toLowerCase();

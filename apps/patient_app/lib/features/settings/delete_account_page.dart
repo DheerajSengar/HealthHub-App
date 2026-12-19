@@ -2,9 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/api/api_exception.dart';
 import 'package:patient_app/core/format.dart';
+import 'package:patient_app/features/emergency/emergency_contacts.dart';
 import 'package:patient_app/features/notifications/appointment_alarms.dart';
 import 'package:patient_app/features/notifications/notifications.dart';
 import 'package:patient_app/features/wallet/wallet_models.dart';
+import 'package:patient_app/features/profile/profile_photo.dart';
 import 'package:patient_app/features/reminders/reminders.dart';
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/async_states.dart';
@@ -59,6 +61,8 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
               await wipeReminders(ref.read(reminderStoreProvider), ref.read(reminderSchedulerProvider));
               await wipeAppointmentAlarms(store, alarms, userId);
               await wipeNotificationState(store, userId);
+              await wipeEmergencyContacts(ref.read(emergencyContactStoreProvider));
+              await wipeProfilePhoto(ref.read(profilePhotoStoreProvider));
             },
           );
       // The router now shows the sign-in screen.
@@ -107,7 +111,7 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
             const SizedBox(height: 12),
             const Text(
               'Your account is deleted straight away. We remove your profile, family members, saved addresses, wallet and '
-              'chat history, and you are signed out everywhere. The health readings you saved on this phone are removed too. '
+              'chat history, and you are signed out everywhere. The health readings, reminders and emergency contacts you saved on this phone are removed too. '
               'Records of past visits and payments may be kept for accounting, without your name or contact details. '
               'Prescriptions stay with the clinic as the doctor\'s medical record, but are no longer linked to you.',
             ),

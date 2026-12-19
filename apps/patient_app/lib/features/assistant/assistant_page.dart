@@ -305,7 +305,7 @@ class _ConsentCard extends StatelessWidget {
             Text('Use AI for clearer answers?', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
             const Text(
-              'Your questions in this chat would be sent to Anthropic, an AI company outside CareConnect, to write the answer. '
+              'Your questions in this chat would be sent to Anthropic, an AI company outside Health Hub, to write the answer. '
               'We do not send your name, email or phone number. Without AI, answers come only from our own health guide. You can change this at any time.',
             ),
             Row(mainAxisAlignment: MainAxisAlignment.end, children: [

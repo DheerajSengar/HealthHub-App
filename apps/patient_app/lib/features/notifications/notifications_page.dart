@@ -52,7 +52,7 @@ class NotificationsPage extends ConsumerWidget {
                 child: EmptyView(
                   icon: Icons.notifications_none_rounded,
                   title: 'You are all caught up',
-                  message: 'Updates from CareConnect, upcoming visits and lab reports show up here.',
+                  message: 'Updates from Health Hub, upcoming visits and lab reports show up here.',
                 ),
               )
             else

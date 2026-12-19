@@ -99,7 +99,7 @@ void main() {
         'Delete chat history',
         'Privacy and your data',
         'Emergency numbers',
-        'About CareConnect',
+        'About Health Hub',
         'Delete my account',
       ]) {
         expect(find.text(t), findsOneWidget, reason: t);
@@ -136,7 +136,7 @@ void main() {
       await tapText(tester, 'Privacy and your data');
       expect(find.textContaining('never sent to our servers'), findsOneWidget);
       await goBack(tester);
-      await tapText(tester, 'About CareConnect');
+      await tapText(tester, 'About Health Hub');
       expect(find.text('Version 1.0.0'), findsOneWidget);
       expect(find.textContaining('has not yet been reviewed by a doctor'), findsOneWidget);
     });

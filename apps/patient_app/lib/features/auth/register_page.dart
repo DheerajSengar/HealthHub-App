@@ -131,7 +131,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                         textCapitalization: TextCapitalization.characters,
                         textInputAction: TextInputAction.done,
                         onFieldSubmitted: (_) => _busy ? null : _submit(),
-                        decoration: const InputDecoration(labelText: 'Referral code (optional)', helperText: 'From a friend who already uses CareConnect', border: OutlineInputBorder()),
+                        decoration: const InputDecoration(labelText: 'Referral code (optional)', helperText: 'From a friend who already uses Health Hub', border: OutlineInputBorder()),
                         validator: (v) => (v ?? '').trim().length > 20 ? 'That code is too long' : null,
                       ),
                       if (_error != null) ...[

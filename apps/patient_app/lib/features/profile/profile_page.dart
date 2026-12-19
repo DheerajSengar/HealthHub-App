@@ -118,7 +118,7 @@ class ProfilePage extends ConsumerWidget {
               InfoCard(
                 icon: Icons.card_giftcard_outlined,
                 title: 'Refer & earn',
-                subtitle: 'Invite friends to CareConnect',
+                subtitle: 'Invite friends to Health Hub',
                 onTap: () => context.push('/profile/refer'),
               ),
               if (user?.isAdmin ?? false)

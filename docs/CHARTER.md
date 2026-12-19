@@ -1,6 +1,6 @@
-# CareConnect: Telehealth and Clinic Booking (Project Charter)
+# Health Hub: Telehealth and Clinic Booking (Project Charter)
 
-Working name: **CareConnect**. Status: finalised scope, v0.1.
+Working name: **Health Hub**. Status: finalised scope, v0.1.
 
 ## 1. Problem
 Patients in smaller cities struggle to find a doctor, book a slot, consult remotely and keep their records and prescriptions in one place. Clinics juggle phone calls, paper slips and WhatsApp.

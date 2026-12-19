@@ -9,6 +9,8 @@ import 'package:patient_app/features/auth/login_page.dart';
 import 'package:patient_app/features/auth/register_page.dart';
 import 'package:patient_app/features/content/manage_content_page.dart';
 import 'package:patient_app/features/notifications/notifications_page.dart';
+import 'package:patient_app/app/splash_screen.dart';
+import 'package:patient_app/shared/touch_feedback.dart';
 import 'package:patient_app/features/emergency/emergency_sheet.dart';
 import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/onboarding/onboarding.dart';
@@ -66,7 +68,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     refreshListenable: refresh,
     redirect: (context, state) => authRedirect(ref.read(authProvider).status, state.matchedLocation, onboarded: ref.read(onboardedProvider)),
     routes: [
-      GoRoute(path: '/splash', builder: (_, _) => const _Splash()),
+      GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/welcome', builder: (_, _) => const WelcomePage()),
       GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
       GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
@@ -96,7 +98,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/profile/settings/about', builder: (_, _) => const AboutPage()),
       GoRoute(path: '/assistant', builder: (_, _) => const AssistantPage()),
       GoRoute(path: '/scan', builder: (_, _) => const ScanPage()),
-      GoRoute(path: '/labs', builder: (_, _) => const LabsPage()),
+      GoRoute(path: '/labs', builder: (_, s) => LabsPage(initialCategory: s.uri.queryParameters['category'])),
       GoRoute(path: '/labs/checkout', builder: (_, _) => const LabCheckoutPage()),
       GoRoute(path: '/labs/orders', builder: (_, _) => const LabOrdersPage()),
       GoRoute(path: '/labs/orders/:id', builder: (_, s) => LabOrderPage(orderId: s.pathParameters['id']!)),
@@ -125,12 +127,6 @@ final routerProvider = Provider<GoRouter>((ref) {
   return router;
 });
 
-class _Splash extends StatelessWidget {
-  const _Splash();
-  @override
-  Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
-}
-
 // Footer: Home, My health, Scan, Emergency, Profile. Scan and Emergency are not tabs: Scan opens the camera screen above the
 // tabs and Emergency opens the call sheet over whatever tab is showing.
 const _scanItem = 2;
@@ -154,6 +150,7 @@ class _Shell extends ConsumerWidget {
           height: 68,
           selectedIndex: _itemOfBranch(shell.currentIndex),
           onDestinationSelected: (i) {
+            tapFeedback(ref); // a light tick and click on every footer press
             if (i == _scanItem) {
               context.push('/scan');
               return;
@@ -172,7 +169,7 @@ class _Shell extends ConsumerWidget {
             const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
             const NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart_rounded), label: 'My health'),
             // Scan and Emergency are actions, not tabs, so they are drawn as badges: a round brand-coloured camera
-            // (like the chat bubble) and a red-tinted emergency mark.
+            // (like the chat bubble) and a theme-green phone for Emergency.
             NavigationDestination(icon: _FooterBadge.scan(context), label: 'Scan'),
             NavigationDestination(icon: _FooterBadge.emergency(context), label: 'Emergency'),
             const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person_rounded), label: 'Profile'),
@@ -220,10 +217,11 @@ class _FooterBadge extends StatelessWidget {
     return _FooterBadge._(icon: Icons.photo_camera_rounded, size: 40, foreground: c.onHeader, gradient: c.headerGradient, glow: c.primary);
   }
 
-  /// Red-tinted so it is the one thing on the bar that is never missed.
+  /// The app's own green, like the rest of the bar, with a phone because that is what it does: it opens the numbers to call.
+  /// (The call buttons inside the sheet stay red: that is where the person is about to dial for help.)
   factory _FooterBadge.emergency(BuildContext context) {
     final c = Theme.of(context).colorScheme;
-    return _FooterBadge._(icon: Icons.emergency_rounded, size: 32, foreground: c.error, background: c.errorContainer);
+    return _FooterBadge._(icon: Icons.call_rounded, size: 32, foreground: c.primary, background: c.primaryContainer);
   }
 
   final IconData icon;

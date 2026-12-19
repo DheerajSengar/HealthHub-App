@@ -37,7 +37,7 @@ class PrivacyPage extends StatelessWidget {
                 'Your account (name, email and anything you add such as phone, year of birth or gender), your family members, '
                 'saved addresses, your visits and payments, your wallet history, the prescriptions your doctors wrote for you, and your chats with the health guide.'),
             _Section('Kept only on this phone',
-                'The health readings you record (sugar, blood pressure, weight, heart rate) are stored encrypted on this phone and are never sent to our servers. '
+                'The health readings you record (sugar, blood pressure, weight, heart rate), your medicine reminders and your emergency contacts (names and phone numbers) are stored encrypted on this phone and are never sent to our servers. '
                 'If you lose or reset the phone, they are gone.'),
             _Section('Card details',
                 'You enter card or UPI details on the payment provider\'s own screen. They never reach our app or our servers; we only learn whether the payment worked.'),
@@ -70,7 +70,7 @@ class AboutPage extends ConsumerWidget {
         children: [
           Center(child: Icon(Icons.favorite_rounded, size: 56, color: c.primary)),
           const SizedBox(height: 8),
-          Center(child: Text('CareConnect', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700))),
+          Center(child: Text('Health Hub', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700))),
           Center(child: Text('Version ${AppConfig.version}', style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant))),
           const SizedBox(height: 24),
           const _Section('Not for emergencies',

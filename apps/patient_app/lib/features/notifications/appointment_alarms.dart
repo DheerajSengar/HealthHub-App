@@ -69,7 +69,7 @@ List<AlarmSpec> alarmsFor(List<Appointment> visits, DateTime now) {
           at: dayBefore,
           title: 'Appointment reminder',
           body:
-              'You have a visit tomorrow at ${formatTime(a.startAt)}. Open CareConnect for details.',
+              'You have a visit tomorrow at ${formatTime(a.startAt)}. Open Health Hub for details.',
         ),
       );
     }

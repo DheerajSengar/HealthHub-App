@@ -61,7 +61,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     children: [
                       Icon(Icons.favorite_rounded, size: 48, color: t.colorScheme.primary),
                       const SizedBox(height: 12),
-                      Text('CareConnect', textAlign: TextAlign.center, style: t.textTheme.headlineMedium),
+                      Text('Health Hub', textAlign: TextAlign.center, style: t.textTheme.headlineMedium),
                       const SizedBox(height: 4),
                       Text('Book a doctor. See them from home.',
                           textAlign: TextAlign.center, style: t.textTheme.bodyMedium),

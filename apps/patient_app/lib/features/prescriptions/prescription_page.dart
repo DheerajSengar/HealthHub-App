@@ -121,7 +121,7 @@ class _Body extends ConsumerWidget {
           ..._content(context, p),
         const SizedBox(height: 16),
         Text(
-          'This is what your doctor wrote. CareConnect does not change it. Take your medicine exactly as written, and contact your doctor if anything is unclear or you feel unwell.',
+          'This is what your doctor wrote. Health Hub does not change it. Take your medicine exactly as written, and contact your doctor if anything is unclear or you feel unwell.',
           style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
         ),
       ],
@@ -358,7 +358,7 @@ class _RemindersActionState extends ConsumerState<_RemindersAction> {
         say +=
             ' ${r.asNeeded == 1 ? 'One medicine is' : '${r.asNeeded} medicines are'} taken only when needed, so no daily reminder was made for ${r.asNeeded == 1 ? 'it' : 'them'}.';
       }
-      if (!r.canRing) say += ' Notifications are off for CareConnect, so they cannot ring until you turn them on in your phone\'s Settings.';
+      if (!r.canRing) say += ' Notifications are off for Health Hub, so they cannot ring until you turn them on in your phone\'s Settings.';
     } on TooManyReminders {
       say = 'You have too many reminders. Delete some in Medicine reminders first.';
     } catch (_) {

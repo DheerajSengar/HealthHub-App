@@ -93,7 +93,7 @@ class RemindersPage extends ConsumerWidget {
 
 void _blockedMessage(BuildContext context) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
-  ..showSnackBar(const SnackBar(content: Text('Notifications are off for CareConnect, so this cannot ring. Turn them on in your phone\'s Settings.')));
+  ..showSnackBar(const SnackBar(content: Text('Notifications are off for Health Hub, so this cannot ring. Turn them on in your phone\'s Settings.')));
 
 Future<void> showReminderSheet(BuildContext context, {Reminder? existing}) =>
     showModalBottomSheet<void>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => _ReminderSheet(existing: existing));
@@ -148,7 +148,7 @@ class _ReminderSheetState extends ConsumerState<_ReminderSheet> {
       if (!ok) {
         messenger
           ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(content: Text('Saved, but notifications are off for CareConnect, so it cannot ring. Turn them on in your phone\'s Settings.')));
+          ..showSnackBar(const SnackBar(content: Text('Saved, but notifications are off for Health Hub, so it cannot ring. Turn them on in your phone\'s Settings.')));
       }
     } catch (_) {
       if (mounted) {

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// CareConnect's look. Light is the default; dark is opt-in through the sun/moon icon (see ThemeToggleButton).
+/// Health Hub's look. Light is the default; dark is opt-in through the sun/moon icon (see ThemeToggleButton).
 /// Everything reads colours from the ColorScheme, so both themes stay consistent without per-screen colour code.
 const _brand = Color(0xFF0B7F75); // deep teal: calm, clinical, not a hospital blue
 

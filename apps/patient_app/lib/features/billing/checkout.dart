@@ -86,7 +86,7 @@ class RazorpayCheckoutLauncher implements CheckoutLauncher {
         'order_id': order.orderId,
         'amount': order.amountMinor,
         'currency': order.currency,
-        'name': 'CareConnect',
+        'name': 'Health Hub',
         'description': description,
         'timeout': 600, // seconds: the same order can be paid again afterwards
         'prefill': {'email': ?email, 'name': ?name},

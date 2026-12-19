@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/api/api_exception.dart';
 import 'package:patient_app/features/emergency/emergency_sheet.dart';
+import 'package:patient_app/shared/touch_feedback.dart';
 import 'package:patient_app/features/notifications/appointment_alarms.dart';
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/ui.dart';
@@ -128,6 +129,16 @@ class SettingsPage extends ConsumerWidget {
               },
             ),
           ),
+          Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: SwitchListTile(
+              secondary: const Icon(Icons.vibration_rounded),
+              title: const Text('Tap feedback'),
+              subtitle: const Text('A light vibration and click when you press the buttons at the bottom of the screen.'),
+              value: ref.watch(touchFeedbackEnabledProvider).value ?? true,
+              onChanged: (v) => ref.read(touchFeedbackEnabledProvider.notifier).set(v),
+            ),
+          ),
           const _Heading('Privacy'),
           if (info != null && info.aiAvailable)
             Card(
@@ -167,13 +178,13 @@ class SettingsPage extends ConsumerWidget {
           InfoCard(
             icon: Icons.emergency_outlined,
             title: 'Emergency numbers',
-            subtitle: 'Ambulance 108, emergency services 112',
+            subtitle: 'Ambulance 108, emergency services 112, and your own contacts',
             onTap: () => showEmergencySheet(context),
           ),
           const _Heading('About'),
           InfoCard(
             icon: Icons.info_outline,
-            title: 'About CareConnect',
+            title: 'About Health Hub',
             subtitle: 'Version and important notes',
             onTap: () => context.push('/profile/settings/about'),
           ),

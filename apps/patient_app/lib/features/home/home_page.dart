@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/format.dart';
 import 'package:patient_app/features/content/slide_carousel.dart';
+import 'package:patient_app/features/home/home_labs.dart';
+import 'package:patient_app/features/home/home_search.dart';
 import 'package:patient_app/features/labs/lab_journey.dart';
 import 'package:patient_app/features/notifications/notifications.dart';
 import 'package:patient_app/features/reminders/reminders.dart';
@@ -28,6 +30,8 @@ class HomePage extends ConsumerWidget {
     ref.invalidate(doctorsProvider);
     ref.invalidate(appointmentsProvider);
     ref.invalidate(addressesProvider);
+    ref.invalidate(walletProvider);
+    ref.invalidate(labCatalogProvider);
     for (final k in VitalKind.values) {
       ref.invalidate(vitalEntriesProvider(k));
     }
@@ -60,6 +64,8 @@ class HomePage extends ConsumerWidget {
                   _TodayCard(),
                   SizedBox(height: 20),
                   _QuickActions(),
+                  SizedBox(height: 24),
+                  LabShelf(),
                   SizedBox(height: 24),
                   _SectionTitle('Your health at a glance', action: 'See all', route: '/health'),
                   SizedBox(height: 8),
@@ -110,30 +116,13 @@ class _Header extends StatelessWidget {
                     LocationChip(color: c.onHeader),
                   ]),
                 ),
+                WalletChip(color: c.onHeader),
+                LabCartButton(color: c.onHeader),
                 NotificationBell(color: c.onHeader),
                 ThemeToggleButton(color: c.onHeader),
               ]),
               const SizedBox(height: 14),
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: TextField(
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (q) {
-                    final text = q.trim();
-                    context.push(text.isEmpty ? '/doctors' : '/doctors?q=${Uri.encodeQueryComponent(text)}');
-                  },
-                  decoration: InputDecoration(
-                    hintText: "Search a doctor or speciality, e.g. 'Cardiology'",
-                    prefixIcon: const Icon(Icons.search),
-                    filled: true,
-                    fillColor: c.surface,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
-                  ),
-                ),
-              ),
+              const Padding(padding: EdgeInsets.only(right: 12), child: HomeSearch()),
             ],
           ),
         ),

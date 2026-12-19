@@ -233,6 +233,6 @@ export async function seedSample(): Promise<boolean> {
   ];
   await col.banners().insertMany(samples.map((s, position) => ({ ...base, ...s, _id: crypto.randomUUID(), id: '', position }) as BannerDoc).map((d) => ({ ...d, id: d._id })));
   const id = crypto.randomUUID();
-  await col.notices().insertOne({ _id: id, id, title: 'Welcome to CareConnect', body: 'This is a sample notice. Admins publish important updates here and they show up under the bell.', kind: 'info', active: true, expiresAt: null, createdAt: now, updatedAt: now, updatedBy: 'seed' });
+  await col.notices().insertOne({ _id: id, id, title: 'Welcome to Health Hub', body: 'This is a sample notice. Admins publish important updates here and they show up under the bell.', kind: 'info', active: true, expiresAt: null, createdAt: now, updatedAt: now, updatedBy: 'seed' });
   return true;
 }

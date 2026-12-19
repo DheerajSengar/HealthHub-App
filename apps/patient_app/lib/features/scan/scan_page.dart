@@ -10,8 +10,8 @@ import 'package:patient_app/shared/async_states.dart';
 
 /// The text shown before a photo is sent for the first time. The person must agree; the server refuses photos otherwise.
 const scanConsentText =
-    'Your photo and note are sent to CareConnect\'s server, which passes them to an AI service to be described. '
-    'CareConnect does not save the photo or the answer. The AI service may keep requests for a limited time under its own rules.\n\n'
+    'Your photo and note are sent to Health Hub\'s server, which passes them to an AI service to be described. '
+    'Health Hub does not save the photo or the answer. The AI service may keep requests for a limited time under its own rules.\n\n'
     'Keep faces, names and documents out of the picture. You can turn this off any time in Settings.';
 
 String _problemText(ApiException e) => switch (e.code) {

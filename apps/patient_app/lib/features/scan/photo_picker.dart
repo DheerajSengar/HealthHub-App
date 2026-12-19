@@ -32,8 +32,9 @@ String? mediaTypeOf(Uint8List b) {
 
 /// Takes or chooses ONE photo. Behind an interface so tests never open a camera.
 abstract class PhotoPicker {
-  /// null = the person backed out.
-  Future<PickedPhoto?> pick(PhotoSource source);
+  /// null = the person backed out. [maxSide] and [quality] shrink the photo on the phone (a profile picture needs far fewer pixels than
+  /// a photo of a meal); [selfie] opens the front camera.
+  Future<PickedPhoto?> pick(PhotoSource source, {int maxSide = 1280, int quality = 82, bool selfie = false});
 
   /// Android can close the app while the camera is open; this brings back the photo that was just taken.
   Future<PickedPhoto?> recoverLost();
@@ -43,20 +44,21 @@ class ImagePickerPhotoPicker implements PhotoPicker {
   final _picker = ImagePicker();
 
   @override
-  Future<PickedPhoto?> pick(PhotoSource source) async {
+  Future<PickedPhoto?> pick(PhotoSource source, {int maxSide = 1280, int quality = 82, bool selfie = false}) async {
     try {
       final file = await _picker.pickImage(
         source: source == PhotoSource.camera ? ImageSource.camera : ImageSource.gallery,
-        // Shrunk on the phone: a meal or a label is readable at this size, and it uploads in a second or two.
-        maxWidth: 1280,
-        maxHeight: 1280,
-        imageQuality: 82,
+        // Shrunk on the phone: a meal or a label is readable at the default size, and it uploads in a second or two.
+        maxWidth: maxSide.toDouble(),
+        maxHeight: maxSide.toDouble(),
+        imageQuality: quality,
+        preferredCameraDevice: selfie ? CameraDevice.front : CameraDevice.rear,
         requestFullMetadata: false,
       );
       return file == null ? null : _read(await file.readAsBytes());
     } on PlatformException catch (e) {
       if (e.code == 'camera_access_denied' || e.code == 'photo_access_denied') {
-        throw const PhotoPickerException('Camera access is turned off for CareConnect. Turn it on in your phone settings, or choose a photo from your gallery.');
+        throw const PhotoPickerException('Camera access is turned off for Health Hub. Turn it on in your phone settings, or choose a photo from your gallery.');
       }
       throw const PhotoPickerException('Could not open the camera or gallery. Please try again.');
     }

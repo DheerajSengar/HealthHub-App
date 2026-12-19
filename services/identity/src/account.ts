@@ -67,7 +67,7 @@ export class AccountService {
     const user = await this.confirmPassword(userId, current);
     if (password === current) throw new ValidationError('The new password must be different from the current one');
     await this.setPassword(user._id, password);
-    this.notify(user.email, 'Your CareConnect password was changed', PASSWORD_CHANGED);
+    this.notify(user.email, 'Your Health Hub password was changed', PASSWORD_CHANGED);
     return this.userService.issueSession(user);
   }
 
@@ -120,7 +120,7 @@ export class AccountService {
         { codeHash: await hashPassword(code), attempts: 0, expiresAt: new Date(Date.now() + RESET_TTL_MS) },
         { upsert: true },
       );
-      await mailer.send({ to: email, subject: 'Your CareConnect password reset code', text: resetText(code) });
+      await mailer.send({ to: email, subject: 'Your Health Hub password reset code', text: resetText(code) });
     });
   }
 
@@ -151,7 +151,7 @@ export class AccountService {
 
     await this.setPassword(user._id, password);
     this.userService.clearLoginFailures(ip, email); // locked out while guessing the old one: that is over now
-    this.notify(email, 'Your CareConnect password was changed', PASSWORD_CHANGED);
+    this.notify(email, 'Your Health Hub password was changed', PASSWORD_CHANGED);
   }
 
   // ---------------------------------------------------------------- deleting the account
@@ -197,7 +197,7 @@ export class AccountService {
     );
     if (r.matchedCount === 0) throw new ForbiddenError('Account unavailable');
     await this.purge(userId);
-    this.notify(user.email, 'Your CareConnect account was deleted', ACCOUNT_DELETED);
+    this.notify(user.email, 'Your Health Hub account was deleted', ACCOUNT_DELETED);
   }
 
   private async purge(userId: string): Promise<void> {
@@ -255,20 +255,20 @@ export class AccountService {
   }
 }
 
-const resetText = (code: string) => `Your CareConnect password reset code is:
+const resetText = (code: string) => `Your Health Hub password reset code is:
 
     ${code}
 
 It works once and expires in 15 minutes.
 
 If you did not ask for this, you can ignore this email: your password has not changed.
-CareConnect will never ask you for this code by phone or message.`;
+Health Hub will never ask you for this code by phone or message.`;
 
-const PASSWORD_CHANGED = `The password of your CareConnect account was just changed, and all other devices were signed out.
+const PASSWORD_CHANGED = `The password of your Health Hub account was just changed, and all other devices were signed out.
 
 If this was not you, open the app, choose "Forgot password?" and set a new one straight away.`;
 
-const ACCOUNT_DELETED = `Your CareConnect account has been deleted, as you asked.
+const ACCOUNT_DELETED = `Your Health Hub account has been deleted, as you asked.
 
 Your name, email address, phone number, family members, addresses and chats are removed. Records of past visits and
 payments are kept without your name, because clinics and payment companies have to keep them.`;
