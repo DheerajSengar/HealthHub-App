@@ -8,10 +8,11 @@ import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/async_states.dart';
 import 'package:patient_app/shared/ui.dart';
 
-/// Banner shown wherever lab information appears: there is no real laboratory behind this yet.
-class DemoLabBanner extends StatelessWidget {
-  const DemoLabBanner({super.key, this.text = 'Demo lab. No real laboratory is connected yet, so reports hold made-up values.'});
+/// A short note at the top of a lab screen: how the visit works, or where to go.
+class LabNote extends StatelessWidget {
+  const LabNote({super.key, required this.text, this.icon = Icons.info_outline});
   final String text;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +22,7 @@ class DemoLabBanner extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: c.tertiaryContainer, borderRadius: BorderRadius.circular(12)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.science_outlined, size: 20, color: c.onTertiaryContainer),
+        Icon(icon, size: 20, color: c.onTertiaryContainer),
         const SizedBox(width: 10),
         Expanded(child: Text(text, style: TextStyle(color: c.onTertiaryContainer, fontSize: 13))),
       ]),
@@ -114,7 +115,7 @@ class _LabsPageState extends ConsumerState<LabsPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                 children: [
-                  DemoLabBanner(text: available ? 'Demo lab. No real laboratory is connected yet, so reports hold made-up values.' : 'Lab booking is not open yet. You can look at the tests, but nothing can be booked.'),
+                  LabNote(text: available ? 'Book a time, visit the lab centre and give your sample. Your doctor enters the results and they appear in this app.' : 'Lab booking is not open yet. You can look at the tests, but nothing can be booked.'),
                   Card(
                     margin: const EdgeInsets.only(bottom: 12),
                     clipBehavior: Clip.antiAlias,
@@ -122,7 +123,7 @@ class _LabsPageState extends ConsumerState<LabsPage> {
                       shape: const Border(),
                       collapsedShape: const Border(),
                       leading: const Icon(Icons.route_outlined),
-                      title: const Text('How a home lab test works'),
+                      title: const Text('How a lab test works'),
                       childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                       children: const [LabJourney(showButton: false)],
                     ),
@@ -253,7 +254,7 @@ class _CartBar extends StatelessWidget {
                 Text(formatMoney(total, 'INR'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
               ]),
             ),
-            FilledButton(onPressed: enabled ? () => context.push('/labs/checkout') : null, child: const Text('Book collection')),
+            FilledButton(onPressed: enabled ? () => context.push('/labs/checkout') : null, child: const Text('Book a visit')),
           ]),
         ),
       ),

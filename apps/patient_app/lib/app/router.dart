@@ -16,6 +16,7 @@ import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/onboarding/onboarding.dart';
 import 'package:patient_app/features/health/health_page.dart';
 import 'package:patient_app/features/labs/lab_checkout_page.dart';
+import 'package:patient_app/features/labs/lab_desk_page.dart';
 import 'package:patient_app/features/labs/lab_orders_page.dart';
 import 'package:patient_app/features/labs/labs_page.dart';
 import 'package:patient_app/features/home/home_page.dart';
@@ -103,6 +104,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/labs/orders', builder: (_, _) => const LabOrdersPage()),
       GoRoute(path: '/labs/orders/:id', builder: (_, s) => LabOrderPage(orderId: s.pathParameters['id']!)),
       GoRoute(path: '/labs/orders/:id/report', builder: (_, s) => LabReportPage(orderId: s.pathParameters['id']!)),
+      // The lab desk is for doctor and admin accounts; the screen itself refuses anyone else.
+      GoRoute(path: '/profile/lab-desk', builder: (_, _) => const LabDeskPage()),
+      GoRoute(path: '/profile/lab-desk/:id', builder: (_, s) => LabDeskOrderPage(id: s.pathParameters['id']!)),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => _Shell(shell: shell),
         branches: [

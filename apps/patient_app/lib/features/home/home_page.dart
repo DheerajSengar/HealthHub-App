@@ -1,4 +1,4 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+﻿import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/format.dart';
@@ -11,6 +11,7 @@ import 'package:patient_app/features/reminders/reminders.dart';
 import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/health/health_page.dart' show FlagChip;
 import 'package:patient_app/features/profile/address_picker.dart' show LocationChip;
+import 'package:patient_app/features/profile/profile_photo.dart' show ProfileAvatar, profilePhotoProvider;
 import 'package:patient_app/app/theme.dart';
 import 'package:patient_app/shared/theme_toggle.dart';
 import 'package:patient_app/features/scheduling/appointments_page.dart' show AppointmentStatusChip;
@@ -71,7 +72,7 @@ class HomePage extends ConsumerWidget {
                   SizedBox(height: 8),
                   _HealthGlance(),
                   SizedBox(height: 24),
-                  _SectionTitle('How a home lab test works', action: 'Lab tests', route: '/labs', push: true),
+                  _SectionTitle('How a lab test works', action: 'Lab tests', route: '/labs', push: true),
                   SizedBox(height: 8),
                   Card(margin: EdgeInsets.zero, child: Padding(padding: EdgeInsets.fromLTRB(16, 14, 16, 14), child: LabJourney())),
                   SizedBox(height: 24),
@@ -88,14 +89,17 @@ class HomePage extends ConsumerWidget {
   }
 }
 
-class _Header extends StatelessWidget {
+/// Two tidy rows on a 16-pixel edge: (photo, greeting, icons) and (location, wallet), then the search bar. The icon buttons are
+/// 48 wide with the glyph centred, so the row's right padding is 8 and the other widgets add 8 more to match the left edge.
+class _Header extends ConsumerWidget {
   const _Header({required this.name});
   final String name;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
+    final photo = ref.watch(profilePhotoProvider).value;
     return Container(
       decoration: BoxDecoration(
         gradient: c.headerGradient,
@@ -104,25 +108,53 @@ class _Header extends StatelessWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 8, 22),
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Hello, $name', style: t.headlineSmall?.copyWith(color: c.onHeader, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 2),
-                    LocationChip(color: c.onHeader),
-                  ]),
+              Row(children: [
+                Semantics(
+                  button: true,
+                  label: 'Open your profile',
+                  child: InkWell(
+                    key: const Key('home-avatar'),
+                    customBorder: const CircleBorder(),
+                    onTap: () => context.go('/profile'),
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.onHeader.withValues(alpha: 0.7), width: 1.5)),
+                      child: ProfileAvatar(
+                        name: name == 'there' ? '' : name,
+                        photo: photo,
+                        radius: 20,
+                        background: c.onHeader.withValues(alpha: 0.2),
+                        foreground: c.onHeader,
+                      ),
+                    ),
+                  ),
                 ),
-                WalletChip(color: c.onHeader),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text('Hello, $name',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.titleLarge?.copyWith(color: c.onHeader, fontWeight: FontWeight.w700)),
+                ),
                 LabCartButton(color: c.onHeader),
-                NotificationBell(color: c.onHeader),
                 ThemeToggleButton(color: c.onHeader),
+                NotificationBell(color: c.onHeader),
               ]),
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Row(children: [
+                  Expanded(child: Align(alignment: Alignment.centerLeft, child: LocationChip(color: c.onHeader))),
+                  const SizedBox(width: 8),
+                  WalletChip(color: c.onHeader),
+                ]),
+              ),
               const SizedBox(height: 14),
-              const Padding(padding: EdgeInsets.only(right: 12), child: HomeSearch()),
+              const Padding(padding: EdgeInsets.only(right: 8), child: HomeSearch()),
             ],
           ),
         ),

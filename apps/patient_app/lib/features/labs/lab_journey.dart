@@ -1,4 +1,4 @@
-import 'package:go_router/go_router.dart';
+﻿import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/shared/journey_diagram.dart';
 
@@ -6,26 +6,26 @@ const labJourneySteps = [
   JourneyStep(
     icon: Icons.checklist_rounded,
     title: 'Pick tests and a time',
-    body: 'Choose single tests or a package, then a 2-hour window at your address.',
+    body: 'Choose single tests or a package, then a time that suits you.',
   ),
   JourneyStep(
-    icon: Icons.home_rounded,
-    title: 'Sample at home',
-    body: 'A collector comes to you. You pay them when they arrive.',
+    icon: Icons.local_hospital_rounded,
+    title: 'Visit the lab',
+    body: 'Come to the centre at your time and give the sample. You pay there.',
   ),
   JourneyStep(
     icon: Icons.biotech_rounded,
-    title: 'Tested at the lab',
-    body: 'Your sample is checked and the results are prepared.',
+    title: 'Doctor enters the results',
+    body: 'Your sample is tested and a doctor reviews and enters the results.',
   ),
   JourneyStep(
     icon: Icons.description_rounded,
     title: 'Report in the app',
-    body: 'Read each value and see where it sits in the usual range.',
+    body: 'The report appears in this app. Read each value against the usual range.',
   ),
 ];
 
-/// "How a home lab test works" as a diagram. On Home it comes with a button; on the lab list it folds away.
+/// "How a lab test works" as a diagram. On Home it comes with a button; on the lab list it folds away.
 class LabJourney extends StatelessWidget {
   const LabJourney({super.key, this.showButton = true});
   final bool showButton;

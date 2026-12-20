@@ -160,7 +160,6 @@ void main() {
       orderId: 'b3f1c1f0-4444-4444-8444-ddddddddddd1',
       items: [cat.firstWhere((i) => !i.isPackage).id],
       patient: {'name': 'Live Probe 2', 'relation': 'self'},
-      address: {'contactName': 'Live Probe', 'contactPhone': '9876543210', 'line1': '12 Green Park', 'city': 'Noida', 'state': 'Uttar Pradesh', 'pincode': '201301'},
       slotStart: open.startAt,
     );
     expect((await labs.orders()).map((x) => x.id), contains(o.id));

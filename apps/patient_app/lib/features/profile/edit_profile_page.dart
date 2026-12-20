@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/api/api_exception.dart';
 import 'package:patient_app/features/profile/member_sheet.dart' show genderIcon;
 import 'package:patient_app/features/profile/profile_models.dart';
+import 'package:patient_app/features/profile/profile_photo.dart';
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/async_states.dart';
 import 'package:patient_app/shared/ui.dart';
@@ -44,6 +45,17 @@ class _EditFormState extends ConsumerState<_EditForm> {
   late Gender? _gender = widget.profile.gender;
   bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // If Android closed the app while the camera was open, pick the photo up now.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await ref.read(profilePhotoProvider.notifier).recoverIfLost();
+      } catch (_) {}
+    });
+  }
 
   @override
   void dispose() {
@@ -90,8 +102,47 @@ class _EditFormState extends ConsumerState<_EditForm> {
       child: ListView(
         padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.viewInsetsOf(context).bottom),
         children: [
-          Center(child: InitialAvatar(initial: widget.profile.name.isEmpty ? '?' : widget.profile.name[0].toUpperCase(), radius: 40)),
-          const SizedBox(height: 20),
+          Center(
+            child: Semantics(
+              button: true,
+              label: 'Change profile photo',
+              child: InkWell(
+                key: const Key('edit-profile-photo'),
+                customBorder: const CircleBorder(),
+                onTap: _busy ? null : () => showProfilePhotoSheet(context),
+                child: Stack(clipBehavior: Clip.none, children: [
+                  ProfileAvatar(
+                    name: widget.profile.name,
+                    photo: ref.watch(profilePhotoProvider).value,
+                    radius: 48,
+                    background: c.primaryContainer,
+                    foreground: c.onPrimaryContainer,
+                  ),
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: c.primary,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.surface, width: 2.5),
+                      ),
+                      child: Icon(Icons.photo_camera, size: 16, color: c.onPrimary),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton(
+              onPressed: _busy ? null : () => showProfilePhotoSheet(context),
+              child: Text(ref.watch(profilePhotoProvider).value == null ? 'Add photo' : 'Change photo'),
+            ),
+          ),
+          const SizedBox(height: 12),
           Form(
             key: _form,
             autovalidateMode: AutovalidateMode.onUserInteraction,

@@ -472,11 +472,11 @@ void main() {
       (tester) async {
         await Harness().pump(tester);
         await tester.dragUntilVisible(
-          find.text('How a home lab test works'),
+          find.text('How a lab test works'),
           find.byType(Scrollable).first,
           const Offset(0, -300),
         );
-        expect(find.text('How a home lab test works'), findsOneWidget);
+        expect(find.text('How a lab test works'), findsOneWidget);
         for (final s in labJourneySteps) {
           expect(find.text(s.title), findsOneWidget);
         }
@@ -489,7 +489,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Lab tests'), findsWidgets);
         expect(
-          find.text('How a home lab test works'),
+          find.text('How a lab test works'),
           findsOneWidget,
           reason: 'the folded copy on the Labs page',
         );
@@ -502,10 +502,10 @@ void main() {
       await Harness().pump(tester);
       await tester.tap(find.text('Lab tests').first);
       await tester.pumpAndSettle();
-      expect(find.text('Sample at home'), findsNothing);
-      await tester.tap(find.text('How a home lab test works'));
+      expect(find.text('Visit the lab'), findsNothing);
+      await tester.tap(find.text('How a lab test works'));
       await tester.pumpAndSettle();
-      expect(find.text('Sample at home'), findsOneWidget);
+      expect(find.text('Visit the lab'), findsOneWidget);
     });
   });
 

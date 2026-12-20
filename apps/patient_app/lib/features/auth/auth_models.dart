@@ -15,6 +15,10 @@ class AuthUser {
 
   bool get isPatient => roles.contains('patient');
   bool get isAdmin => roles.contains('admin');
+  bool get isDoctor => roles.contains('doctor');
+
+  /// Doctors and admins can open the lab desk (Profile > Lab desk): mark samples taken and enter results.
+  bool get isLabStaff => isDoctor || isAdmin;
 
   AuthUser withName(String newName) => AuthUser(id: id, email: email, name: newName, roles: roles);
 }

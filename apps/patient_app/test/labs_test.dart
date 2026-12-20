@@ -38,9 +38,9 @@ void main() {
     });
 
     test('only an unstarted booking can be cancelled', () {
-      expect([for (final s in LabStatus.values) if (s.canCancel) s], [LabStatus.booked, LabStatus.collectorAssigned]);
+      expect([for (final s in LabStatus.values) if (s.canCancel) s], [LabStatus.booked]);
       expect(LabStatus.reportReady.isOpen, isFalse);
-      expect(LabStatus.processing.isOpen, isTrue);
+      expect(LabStatus.sampleCollected.isOpen, isTrue);
     });
 
     test('result text: unit, decimals and a range with no lower limit', () {
@@ -62,49 +62,40 @@ void main() {
       expect(LabReport.fromJson({...base, 'demo': false}).demo, isFalse);
     });
 
-    test('the collection fee follows the free-from limit', () {
-      const info = LabInfo(available: true, categories: [], collectionFeeMinor: 5000, freeCollectionFromMinor: 50000, notice: '');
-      expect(info.feeFor(44000), 5000);
-      expect(info.feeFor(50000), 0);
-    });
-
-    test('an order parses with its timeline and address', () {
+    test('an order parses with its centre, reference and timeline', () {
       final o = LabOrder.fromJson({
         'id': 'o1',
-        'status': 'COLLECTOR_ASSIGNED',
+        'ref': 'AB12CD34',
+        'status': 'SAMPLE_COLLECTED',
         'items': [
           {'name': 'A'},
           {'name': 'B'},
         ],
-        'subtotalMinor': 100,
-        'collectionFeeMinor': 0,
         'totalMinor': 100,
         'patient': {'name': 'Asha', 'relation': 'self'},
-        'address': {'line1': '12 Road', 'city': 'Pune', 'pincode': '411001'},
+        'centre': {'name': 'Health Hub Lab', 'address': '1 Test Road', 'hours': '8 to 6'},
         'slotStart': '2030-01-11T04:00:00.000Z',
-        'slotEnd': '2030-01-11T06:00:00.000Z',
-        'payment': {'method': 'pay_at_collection', 'status': 'due'},
-        'collector': {'firstName': 'Ravi'},
+        'slotEnd': '2030-01-11T04:30:00.000Z',
+        'payment': {'method': 'pay_at_centre', 'status': 'paid'},
         'timeline': [
           {'status': 'BOOKED', 'at': '2030-01-10T10:00:00.000Z'},
-          {'status': 'COLLECTOR_ASSIGNED', 'at': '2030-01-10T10:01:00.000Z'},
+          {'status': 'SAMPLE_COLLECTED', 'at': '2030-01-11T04:05:00.000Z'},
         ],
         'createdAt': '2030-01-10T10:00:00.000Z',
       });
       expect(o.title, 'A + 1 more');
-      expect(o.addressLine, '12 Road, Pune - 411001');
-      expect(o.timeline.keys, [LabStatus.booked, LabStatus.collectorAssigned]);
-      expect(o.paid, isFalse);
-      expect(o.collectorName, 'Ravi');
+      expect(o.ref, 'AB12CD34');
+      expect(o.centre.name, 'Health Hub Lab');
+      expect(o.timeline.keys, [LabStatus.booked, LabStatus.sampleCollected]);
+      expect(o.paid, isTrue);
     });
   });
-
   group('catalogue and cart', () {
-    testWidgets('Home opens Lab tests; the demo banner is always shown', (tester) async {
+    testWidgets('Home opens Lab tests and explains how a visit works', (tester) async {
       await harness().pump(tester);
       await openLabs(tester);
       expect(find.text('Complete blood count (CBC)'), findsOneWidget);
-      expect(find.textContaining('Demo lab'), findsOneWidget);
+      expect(find.text('How a lab test works'), findsOneWidget);
     });
 
     testWidgets('search narrows the list; a category filters; both can be cleared', (tester) async {
@@ -127,7 +118,7 @@ void main() {
     testWidgets('adding shows the cart bar with the total; removing hides it', (tester) async {
       await harness().pump(tester);
       await openLabs(tester);
-      expect(find.text('Book collection'), findsNothing);
+      expect(find.text('Book a visit'), findsNothing);
       await tester.tap(addFor('Complete blood count (CBC)'));
       await tester.pumpAndSettle();
       expect(find.text('1 item'), findsOneWidget);
@@ -140,7 +131,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remove').first);
       await tester.pumpAndSettle();
-      expect(find.text('Book collection'), findsNothing);
+      expect(find.text('Book a visit'), findsNothing);
     });
 
     testWidgets('a test already inside a package in the cart is refused; adding the package swaps single tests out', (tester) async {
@@ -183,7 +174,7 @@ void main() {
       expect(find.textContaining('not open yet'), findsOneWidget);
       await tester.tap(addFor('Thyroid (TSH)'));
       await tester.pumpAndSettle();
-      expect(tester.widget<FilledButton>(filled('Book collection')).onPressed, isNull);
+      expect(tester.widget<FilledButton>(filled('Book a visit')).onPressed, isNull);
     });
   });
 
@@ -195,15 +186,16 @@ void main() {
         await tester.tap(addFor(n));
         await tester.pumpAndSettle();
       }
-      await tapText(tester, 'Book collection');
+      await tapText(tester, 'Book a visit');
     }
 
     testWidgets('the person books for themselves: nothing is sent until a time is chosen, then the order is placed once', (tester) async {
       final h = harness();
       await toCheckout(tester, h);
       expect(tester.widget<FilledButton>(filled('Confirm booking')).onPressed, isNull, reason: 'no time chosen yet');
-      expect(find.text('₹400'), findsWidgets, reason: '₹350 + ₹50 collection');
-      expect(find.textContaining('pay the collector'), findsOneWidget);
+      expect(find.text('₹350'), findsWidgets, reason: 'just the tests: no collection fee');
+      expect(find.text('Health Hub Lab'), findsOneWidget, reason: 'where to go');
+      expect(find.textContaining('You pay at the centre'), findsOneWidget);
 
       await tester.tap(openSlot);
       await tester.pumpAndSettle();
@@ -215,8 +207,6 @@ void main() {
       expect(b.items, ['cbc']);
       expect(b.patient['name'], 'Asha');
       expect(b.patient['relation'], 'self');
-      expect(b.address['pincode'], '201301');
-      expect(b.address['contactPhone'], isNotEmpty);
       expect(b.slotStart, labNow.add(const Duration(days: 1)));
       // Lands on the order, and the cart is empty again.
       expect(find.text('Lab order'), findsOneWidget);
@@ -246,11 +236,6 @@ void main() {
       expect(tester.widget<ChoiceChip>(full).onSelected, isNull);
     });
 
-    testWidgets('a large order has free collection', (tester) async {
-      await toCheckout(tester, harness(), add: ['Basic health check']);
-      expect(find.text('Free'), findsOneWidget);
-    });
-
     testWidgets('a failed booking shows the reason and a retry sends the SAME order id, so it cannot book twice', (tester) async {
       final h = harness();
       h.labs.failNext.add(apiError('NETWORK', 0, "Can't reach the server."));
@@ -260,7 +245,7 @@ void main() {
       await tester.tap(filled('Confirm booking'));
       await tester.pumpAndSettle();
       expect(find.text("Can't reach the server."), findsOneWidget);
-      expect(find.text('Book sample collection'), findsOneWidget, reason: 'still on the form');
+      expect(find.text('Book a lab visit'), findsOneWidget, reason: 'still on the form');
       await tester.tap(filled('Confirm booking'));
       await tester.pumpAndSettle();
       expect(h.labs.booked, hasLength(2));
@@ -282,18 +267,17 @@ void main() {
   });
 
   group('orders and report', () {
-    testWidgets('orders list shows status; an order shows its timeline, address and who pays', (tester) async {
+    testWidgets('orders list shows status; an order shows the centre, reference and what to pay', (tester) async {
       final h = harness();
-      h.labs.list = [orderOf(id: 'o1', items: ['Complete blood count (CBC)', 'Thyroid (TSH)'], status: LabStatus.collectorAssigned, collector: 'Ravi')];
+      h.labs.list = [orderOf(id: 'o1', items: ['Complete blood count (CBC)', 'Thyroid (TSH)'], status: LabStatus.booked)];
       await h.pump(tester);
       await openLabs(tester);
       await tapText(tester, 'My orders');
       expect(find.text('Complete blood count (CBC) + 1 more'), findsOneWidget);
-      expect(find.text('Collector assigned'), findsOneWidget);
       await tapText(tester, 'Complete blood count (CBC) + 1 more');
-      expect(find.text('Ravi will collect the sample'), findsOneWidget);
-      expect(find.textContaining('to the collector'), findsOneWidget);
-      expect(find.textContaining('Tower B'), findsOneWidget);
+      expect(find.text('Health Hub Lab'), findsOneWidget);
+      expect(find.textContaining('Booking reference'), findsOneWidget);
+      expect(find.textContaining('at the centre'), findsOneWidget);
     });
 
     testWidgets('cancelling asks first, then cancels once', (tester) async {
@@ -326,7 +310,7 @@ void main() {
       expect(find.text('View report'), findsNothing);
     });
 
-    testWidgets('the report is marked DEMO, shows each value with its range and flag, and says it is not a diagnosis', (tester) async {
+    testWidgets('the report names the doctor, shows each value with its range and flag, and says it is not a diagnosis', (tester) async {
       final h = harness();
       h.labs.list = [orderOf(id: 'o1', items: ['Blood sugar, fasting'], status: LabStatus.reportReady)];
       h.labs.reportToShow = demoReport('o1');
@@ -335,8 +319,8 @@ void main() {
       await tapText(tester, 'My orders');
       await tapText(tester, 'Blood sugar, fasting');
       await tapText(tester, 'View report');
-      expect(find.textContaining('DEMO REPORT'), findsOneWidget);
-      expect(find.textContaining('Not from a real lab'), findsOneWidget);
+      expect(find.textContaining('Entered by Dr. Kavita Menon'), findsOneWidget);
+      expect(find.textContaining('repeat the sugar test'), findsOneWidget);
       expect(find.text('112 mg/dL'), findsOneWidget);
       expect(find.text('Typical: 70 to 99 mg/dL'), findsOneWidget);
       expect(find.text('High'), findsOneWidget);

@@ -6,6 +6,7 @@ import 'package:patient_app/features/emergency/emergency_contacts.dart';
 import 'package:patient_app/features/notifications/appointment_alarms.dart';
 import 'package:patient_app/features/notifications/notifications.dart';
 import 'package:patient_app/features/wallet/wallet_models.dart';
+import 'package:patient_app/features/home/recent_searches.dart';
 import 'package:patient_app/features/profile/profile_photo.dart';
 import 'package:patient_app/features/reminders/reminders.dart';
 import 'package:patient_app/providers.dart';
@@ -63,6 +64,7 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
               await wipeNotificationState(store, userId);
               await wipeEmergencyContacts(ref.read(emergencyContactStoreProvider));
               await wipeProfilePhoto(ref.read(profilePhotoStoreProvider));
+              await wipeRecentSearches(ref.read(recentSearchStoreProvider));
             },
           );
       // The router now shows the sign-in screen.

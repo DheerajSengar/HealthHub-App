@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/api/api_exception.dart';
 import 'package:patient_app/core/format.dart';
 import 'package:patient_app/features/labs/labs_models.dart';
-import 'package:patient_app/features/labs/labs_page.dart' show DemoLabBanner;
+import 'package:patient_app/features/labs/labs_page.dart' show LabNote;
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/async_states.dart';
 import 'package:patient_app/shared/ui.dart';
@@ -45,7 +45,7 @@ class LabOrdersPage extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(labOrdersProvider)),
         data: (orders) => orders.isEmpty
-            ? EmptyView(icon: Icons.science_outlined, title: 'No lab orders yet', message: 'Book a test and the collector comes to you.')
+            ? EmptyView(icon: Icons.science_outlined, title: 'No lab orders yet', message: 'Book a test and a time, then visit the lab centre.')
             : RefreshIndicator(
                 onRefresh: () => ref.refresh(labOrdersProvider.future),
                 child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [
@@ -91,7 +91,7 @@ class _LabOrderPageState extends ConsumerState<LabOrderPage> {
   @override
   void initState() {
     super.initState();
-    // The lab moves the order along on its own; look again now and then while it is still open.
+    // The centre and the doctor move the order along; look again now and then while it is still open.
     _timer = Timer.periodic(ref.read(labPollIntervalProvider), (_) {
       final status = ref.read(labOrderProvider(widget.orderId)).asData?.value.status;
       if (status == null || status.isOpen) ref.invalidate(labOrderProvider(widget.orderId));
@@ -142,7 +142,6 @@ class _LabOrderPageState extends ConsumerState<LabOrderPage> {
         data: (o) => RefreshIndicator(
           onRefresh: () => ref.refresh(labOrderProvider(widget.orderId).future),
           child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [
-            const DemoLabBanner(),
             Row(children: [
               Expanded(child: Text(o.title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
               LabStatusChip(o.status),
@@ -161,12 +160,12 @@ class _LabOrderPageState extends ConsumerState<LabOrderPage> {
             const SizedBox(height: 16),
             InfoCard(icon: Icons.person_outline, title: 'For ${o.patientName}', subtitle: o.patientRelation == null || o.patientRelation == 'self' ? null : o.patientRelation),
             InfoCard(icon: Icons.schedule, title: formatDateTime(o.slotStart), subtitle: 'until ${formatTime(o.slotEnd)}'),
-            InfoCard(icon: Icons.location_on_outlined, title: 'Collection address', subtitle: o.addressLine),
-            if (o.collectorName != null) InfoCard(icon: Icons.directions_walk, title: '${o.collectorName} will collect the sample'),
+            InfoCard(icon: Icons.local_hospital_outlined, title: o.centre.name, subtitle: [o.centre.address, o.centre.hours].where((s) => s.isNotEmpty).join('\n')),
+            if (o.status.isOpen) InfoCard(icon: Icons.confirmation_number_outlined, title: 'Booking reference ${o.ref}', subtitle: 'Say this at the desk when you arrive.'),
             InfoCard(
               icon: Icons.payments_outlined,
-              title: o.status == LabStatus.cancelled ? 'Nothing to pay' : (o.paid ? 'Paid ${formatMoney(o.totalMinor, 'INR')}' : 'Pay ${formatMoney(o.totalMinor, 'INR')} to the collector'),
-              subtitle: o.collectionFeeMinor == 0 ? 'Home collection is free' : 'Includes ${formatMoney(o.collectionFeeMinor, 'INR')} home collection',
+              title: o.status == LabStatus.cancelled ? 'Nothing to pay' : (o.paid ? 'Paid ${formatMoney(o.totalMinor, 'INR')}' : 'Pay ${formatMoney(o.totalMinor, 'INR')} at the centre'),
+              subtitle: o.status == LabStatus.cancelled || o.paid ? null : 'When you give the sample. Nothing is charged now.',
             ),
             if (o.status.canCancel)
               OutlinedButton(
@@ -238,10 +237,23 @@ class LabReportPage extends ConsumerWidget {
             byTest.putIfAbsent(row.testName, () => []).add(row);
           }
           return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [
-            // A demo report can never be mistaken for a real one: this banner is not optional.
-            DemoLabBanner(text: r.demo ? 'DEMO REPORT. Demo values. Not from a real lab. They mean nothing about your health.' : r.notice),
+            // A report that is marked as a demo can never be mistaken for a real one: this banner is not optional.
+            if (r.demo) LabNote(text: r.notice.isEmpty ? 'DEMO REPORT. Demo values. Not from a real lab.' : r.notice, icon: Icons.science_outlined),
             Text(r.patientName, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-            Text('Report made ${formatDateTime(r.generatedAt)}', style: t.bodySmall),
+            Text(r.reviewedBy == null ? 'Report made ${formatDateTime(r.generatedAt)}' : 'Entered by ${r.reviewedBy} · ${formatDateTime(r.generatedAt)}', style: t.bodySmall),
+            if (r.note != null && r.note!.isNotEmpty)
+              Card(
+                margin: const EdgeInsets.only(top: 10),
+                color: c.primaryContainer.withValues(alpha: 0.5),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(Icons.format_quote_rounded, color: c.primary),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(r.note!)),
+                  ]),
+                ),
+              ),
             const SizedBox(height: 4),
             Text(r.outOfRange == 0 ? 'Every value is inside its typical range.' : '${r.outOfRange} of ${r.results.length} values are outside the typical range.'),
             const SizedBox(height: 12),

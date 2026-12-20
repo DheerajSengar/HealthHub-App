@@ -15,11 +15,19 @@ abstract class LabsRepository {
     required String orderId,
     required List<String> items,
     required Map<String, dynamic> patient,
-    required Map<String, dynamic> address,
     required DateTime slotStart,
   });
   Future<LabOrder> cancel(String id);
   Future<LabReport> report(String id);
+
+  // ---- The lab desk: for doctor and admin accounts.
+  /// Bookings still to do (`ready: false`, soonest first) or recent finished ones (`ready: true`). [query] is a reference or a name.
+  Future<List<DeskOrder>> deskOrders({bool ready = false, String query = ''});
+  Future<DeskOrderDetail> deskOrder(String id);
+  Future<DeskOrder> deskCollect(String id);
+
+  /// [values] maps `testId/code` to the number the doctor measured. The server works out low, normal and high.
+  Future<DeskOrder> deskReport(String id, {required String doctorName, required Map<String, double> values, String? note});
 }
 
 class HttpLabsRepository implements LabsRepository {
@@ -58,14 +66,12 @@ class HttpLabsRepository implements LabsRepository {
     required String orderId,
     required List<String> items,
     required Map<String, dynamic> patient,
-    required Map<String, dynamic> address,
     required DateTime slotStart,
   }) =>
       guard(() async => LabOrder.fromJson((await _d.post<Map<String, dynamic>>('$_base/orders', data: {
             'orderId': orderId,
             'items': items,
             'patient': patient,
-            'address': address,
             'slotStart': slotStart.toUtc().toIso8601String(),
           }))
               .data!));
@@ -75,4 +81,31 @@ class HttpLabsRepository implements LabsRepository {
 
   @override
   Future<LabReport> report(String id) => guard(() async => LabReport.fromJson((await _d.get<Map<String, dynamic>>('$_base/orders/$id/report')).data!));
+
+  @override
+  Future<List<DeskOrder>> deskOrders({bool ready = false, String query = ''}) => guard(() async {
+        final res = await _d.get<Map<String, dynamic>>('$_base/desk/orders', queryParameters: {
+          if (ready) 'status': 'ready',
+          if (query.trim().isNotEmpty) 'q': query.trim(),
+        });
+        return [for (final o in res.data!['orders'] as List<dynamic>) DeskOrder.fromJson(o as Map<String, dynamic>)];
+      });
+
+  @override
+  Future<DeskOrderDetail> deskOrder(String id) => guard(() async => DeskOrderDetail.fromJson((await _d.get<Map<String, dynamic>>('$_base/desk/orders/$id')).data!));
+
+  @override
+  Future<DeskOrder> deskCollect(String id) => guard(() async => DeskOrder.fromJson((await _d.post<Map<String, dynamic>>('$_base/desk/orders/$id/collect')).data!));
+
+  @override
+  Future<DeskOrder> deskReport(String id, {required String doctorName, required Map<String, double> values, String? note}) => guard(() async {
+        final res = await _d.post<Map<String, dynamic>>('$_base/desk/orders/$id/report', data: {
+          'doctorName': doctorName,
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+          'results': [
+            for (final e in values.entries) {'testId': e.key.split('/').first, 'code': e.key.split('/').last, 'value': e.value},
+          ],
+        });
+        return DeskOrder.fromJson(res.data!);
+      });
 }

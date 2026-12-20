@@ -12,7 +12,7 @@ services/identity/     accounts, RS256 tokens, rotating refresh tokens, JWKS
 services/scheduling/   doctors, slots, booking, state machine, outbox, payment-event consumer
 services/billing/      one payment per appointment, sandbox provider, refunds, outbox
 services/assistant/    health chat: guide search, emergency rules, optional AI, stored conversations
-services/diagnostics/  lab tests: catalogue, collection slots, orders, DEMO lab pipeline and reports
+services/diagnostics/  lab tests: catalogue, visit times, bookings, a lab desk where a doctor enters results, reports
 services/content/      home slides and notices that an admin publishes (the bell and the carousel)
 services/prescriptions/  what a doctor prescribes after a visit; the patient reads it and adds the medicines to reminders
 dev/                  Docker-free dev stack (runs all seven services) + seed data + e2e script + a demo doctor visit
@@ -185,22 +185,25 @@ The service never calls Scheduling. It keeps a small `visits` projection (appoin
 
 - Everything a doctor types is checked and **refused, never cut** (a shortened instruction could be a dangerous one), and a rejected value is never echoed back. Logs hold ids and counts only, never a diagnosis or a medicine. The patient's view carries no doctor or patient id: the app finds the doctor from the visit it already has.
 - **In the app:** "Add to my reminders" makes one reminder per medicine that has parts of the day (morning 8:00 AM, afternoon 2:00 PM, evening 6:00 PM, night 9:00 PM; the person can change them), for as many days as the doctor wrote. A medicine taken only when needed gets none. A short course gets its exact alarms and **stops on its last day** even if the app is never opened again; longer or open-ended ones repeat daily and are marked finished when opened after their last day. Adding twice changes nothing and keeps the times the person set. If the doctor changes the prescription, the button becomes "Update my reminders"; if the doctor **withdraws** it, its reminders are switched off automatically, the bell says so, and the detail screen offers to remove them.
-- **There is no doctor screen yet:** the patient app turns doctors away, so a doctor uses the API. To see the patient side, run ``npm run demo:prescription`` in ``dev`` (see below).
+- **The doctor side is inside the app, for lab results only:** a doctor or admin account that also holds the patient role signs in and sees Profile > Lab desk. A doctor-only account still cannot use the app, so visits and prescriptions are written through the API. To see the patient side of a prescription, run ``npm run demo:prescription`` in ``dev`` (see below).
 ## Diagnostics service (port 3005): lab tests
 
-**There is no real laboratory behind this yet.** The service is a complete booking flow with a *simulated* lab, switched on only by `LAB_DEMO=1` (the dev stack sets it; the service refuses to start with it in production). Without it, booking answers `501 LAB_NOT_CONFIGURED`. Every report carries `demo: true` and the app shows "Demo values. Not from a real lab." Values are made up, deterministic per order, about three in four inside the typical range. Prices, test names and ranges are placeholders until a lab partner supplies real ones. Payment is **at collection** (the person pays the collector), so nothing is charged online and Billing is not involved; online prepay is a later step.
+**How a lab test works:** the person books tests and a 30-minute visit time, goes to the lab centre, gives the sample and pays there. A doctor (or admin) opens Profile > Lab desk, marks the sample taken, and types in the results; the report then appears in the person's app. There are no home visits, no collection fee, and no made-up reports. Booking is switched on by `LAB_ENABLED=1` (the dev stack sets it); `LAB_DEMO=1` is the same switch for dev only and the service refuses it in production. In production `LAB_CENTRE_NAME` and `LAB_CENTRE_ADDRESS` are required. Without a switch, booking answers `501 LAB_NOT_CONFIGURED`. Prices, test names and ranges are placeholders until a lab partner supplies real ones. Payment is **at the centre**, so nothing is charged online and Billing is not involved.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | /v1/labs | availability, categories, collection fee rule, demo notice |
+| GET | /v1/labs | availability, payment method, the centre (name, address, hours), categories, notice |
 | GET | /v1/labs/catalog?q=&category= , /catalog/:id | tests and packages (a package lists its tests) |
-| GET | /v1/labs/slots | 2-hour windows for the next 7 days (at least 3 hours ahead), with places left |
-| POST | /v1/labs/orders | `{orderId (UUID), items[], patient{name,memberId?,relation?,gender?,birthYear?}, address{...}, slotStart}`; 201, or 200 for a repeat of the same booking; 422 `IDEMPOTENCY_CONFLICT` if the id was used for a different one; 409 `SLOT_FULL`, `SLOT_INVALID`, `TOO_MANY_OPEN`; 400 `DUPLICATE_TEST`, `UNKNOWN_ITEM`. The price is worked out here (â‚¹50 collection fee under â‚¹500), never taken from the app |
-| GET | /v1/labs/orders, /:id | the person's own orders, with a status timeline |
+| GET | /v1/labs/slots | 30-minute visit times, 08:00 to 17:30 India time, for the next 7 days (at least 1 hour ahead), with places left (`LAB_SLOT_CAPACITY`, default 3) |
+| POST | /v1/labs/orders | `{orderId (UUID), items[], patient{name,memberId?,relation?,gender?,birthYear?}, slotStart}`; 201, or 200 for a repeat of the same booking; 422 `IDEMPOTENCY_CONFLICT` if the id was used for a different one; 409 `SLOT_FULL`, `SLOT_INVALID`, `TOO_MANY_OPEN`; 400 `DUPLICATE_TEST`, `UNKNOWN_ITEM`. The price is the sum of the tests, worked out here, never taken from the app |
+| GET | /v1/labs/orders, /:id | the person's own orders, with a booking reference and a status timeline |
 | POST | /v1/labs/orders/:id/cancel | only before the sample is collected; gives the place back |
-| GET | /v1/labs/orders/:id/report | 409 `REPORT_NOT_READY` until `REPORT_READY` |
+| GET | /v1/labs/orders/:id/report | 409 `REPORT_NOT_READY` until `REPORT_READY`; names the doctor who entered it |
+| GET | /v1/labs/desk/orders?status=open\|ready&q= , /desk/orders/:id | **doctor or admin only.** The queue, and one booking with the form of values to fill in |
+| POST | /v1/labs/desk/orders/:id/collect | doctor or admin; marks the sample taken and the payment received (repeating it is harmless) |
+| POST | /v1/labs/desk/orders/:id/report | doctor or admin; `{doctorName, note?, results[{testId,code,value}]}`; every value is required, numbers only, low/high is worked out here; once only: 409 `REPORT_EXISTS`, `SAMPLE_NOT_COLLECTED` |
 
-Pipeline: `BOOKED -> COLLECTOR_ASSIGNED -> SAMPLE_COLLECTED -> PROCESSING -> REPORT_READY` (a timer every `LAB_STEP_SECONDS`, 20 in dev), or `CANCELLED`. A window holds at most 4 collections, decided by one atomic update, so simultaneous bookings cannot overbook it. Orders are keyed by `userId:orderId`, so another person's order is simply "not found". The service consumes `UserDeleted` and removes that person's orders. Logs hold ids and codes only, never addresses, names or results.
+Steps: `BOOKED -> SAMPLE_COLLECTED -> REPORT_READY`, or `CANCELLED` (only before the sample is taken). Older orders from the home-collection days show as the nearest of these. A time holds a fixed number of visits, decided by one atomic update, so simultaneous bookings cannot overbook it. Orders are keyed by `userId:orderId`, so another person's order is simply "not found". The service consumes `UserDeleted` and removes that person's orders. Logs hold ids and codes only, never names or results.
 
 Not done: a real lab, online payment, report PDF download, rescheduling.
 ## Assistant service (port 3004)

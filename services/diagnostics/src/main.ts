@@ -7,17 +7,17 @@ import { corsOrigin, errorFields, hardenExpress, installShutdown, ipFloodGuard, 
 import { DiagnosticsController, DiagnosticsErrorFilter } from './diagnostics.controller';
 import { client, config, connectDb } from './infra';
 import { log } from './log';
-import { advanceDue, forgetPerson, labDemoOn } from './orders';
+import { forgetPerson, labsOn } from './orders';
 
 @Module({ controllers: [DiagnosticsController] })
 class AppModule {}
 
 async function bootstrap() {
-  if (process.env.LAB_DEMO === '1' && process.env.NODE_ENV === 'production') {
-    throw new Error('LAB_DEMO=1 is refused in production: real patients must never receive invented results');
+  if (process.env.NODE_ENV === 'production' && process.env.LAB_ENABLED === '1' && !(process.env.LAB_CENTRE_NAME && process.env.LAB_CENTRE_ADDRESS)) {
+    throw new Error('LAB_ENABLED=1 in production needs LAB_CENTRE_NAME and LAB_CENTRE_ADDRESS: patients are told where to go');
   }
   await connectDb();
-  log.info(labDemoOn() ? 'DEMO lab on: orders move along by themselves and reports hold made-up values' : 'no lab configured: booking is off');
+  log.info(labsOn() ? 'lab on: people book a visit, a doctor enters the results' : 'no lab configured: booking is off');
 
   // Identity announces deleted accounts; this service forgets that person's lab orders.
   const bus = await createBusFromEnv();
@@ -40,15 +40,8 @@ async function bootstrap() {
   await app.listen(config.port, config.host);
   log.info('listening', { host: config.host, port: config.port, database: config.mongoDb });
 
-  // The simulated lab: a stand-in for a partner laboratory's updates. Only runs in development.
-  const timer = labDemoOn()
-    ? setInterval(() => advanceDue().catch((e) => log.error('lab step failed', errorFields(e))), 5000)
-    : undefined;
-  timer?.unref();
-
   installShutdown(
     [
-      { name: 'lab simulator', close: () => clearInterval(timer) },
       { name: 'http', close: () => app.close() },
       { name: 'event bus', close: () => bus?.close() },
       { name: 'database', close: () => client.close() },

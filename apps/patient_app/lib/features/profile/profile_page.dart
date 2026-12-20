@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/app/theme.dart';
 import 'package:patient_app/core/config.dart';
 import 'package:patient_app/core/format.dart';
+import 'package:patient_app/features/profile/profile_photo.dart' show ProfileAvatar, profilePhotoProvider;
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/ui.dart';
 
@@ -36,12 +37,19 @@ class ProfilePage extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(20, 16, 8, 24),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    CircleAvatar(
-                      radius: 32,
-                      backgroundColor: c.onHeader.withValues(alpha: 0.2),
-                      child: Text(
-                        (user?.name.isNotEmpty ?? false) ? user!.name[0].toUpperCase() : '?',
-                        style: TextStyle(color: c.onHeader, fontSize: 22, fontWeight: FontWeight.w700),
+                    InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => context.push('/profile/edit'),
+                      child: Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.onHeader.withValues(alpha: 0.7), width: 1.5)),
+                        child: ProfileAvatar(
+                          name: user?.name ?? '',
+                          photo: ref.watch(profilePhotoProvider).value,
+                          radius: 32,
+                          background: c.onHeader.withValues(alpha: 0.2),
+                          foreground: c.onHeader,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -88,7 +96,7 @@ class ProfilePage extends ConsumerWidget {
               InfoCard(
                 icon: Icons.location_on_outlined,
                 title: 'Saved addresses',
-                subtitle: addresses == null ? 'For home visits and sample collection' : (addresses == 0 ? 'Add your first address' : '$addresses saved'),
+                subtitle: addresses == null ? 'For home visits' : (addresses == 0 ? 'Add your first address' : '$addresses saved'),
                 onTap: () => context.push('/profile/addresses'),
               ),
               InfoCard(
@@ -102,6 +110,12 @@ class ProfilePage extends ConsumerWidget {
                 title: 'My prescriptions',
                 subtitle: 'What your doctors prescribed, and add it to reminders',
                 onTap: () => context.push('/prescriptions'),
+              ),
+              InfoCard(
+                icon: Icons.science_outlined,
+                title: 'My lab tests & reports',
+                subtitle: 'Your bookings and the reports your doctor sends',
+                onTap: () => context.push('/labs/orders'),
               ),
               InfoCard(
                 icon: Icons.monitor_heart_outlined,
@@ -121,6 +135,13 @@ class ProfilePage extends ConsumerWidget {
                 subtitle: 'Invite friends to Health Hub',
                 onTap: () => context.push('/profile/refer'),
               ),
+              if (user?.isLabStaff ?? false)
+                InfoCard(
+                  icon: Icons.biotech_outlined,
+                  title: 'Lab desk',
+                  subtitle: 'Mark samples taken and enter results for patients',
+                  onTap: () => context.push('/profile/lab-desk'),
+                ),
               if (user?.isAdmin ?? false)
                 InfoCard(
                   icon: Icons.campaign_outlined,

@@ -1,4 +1,4 @@
-// DEV ONLY: starts Identity + Scheduling + Billing + Assistant against YOUR local MongoDB, then seeds demo data.
+﻿// DEV ONLY: starts Identity + Scheduling + Billing + Assistant against YOUR local MongoDB, then seeds demo data.
 // No Docker, no replica set needed (the services use no transactions). Everything binds to 127.0.0.1.
 //
 // Microservice layout: every service has its OWN settings file (services/<name>/.env, created from .env.example
@@ -60,7 +60,7 @@ async function main() {
   start('scheduling');
   start('billing');
   start('assistant');
-  start('diagnostics', { LAB_DEMO: '1' });
+  start('diagnostics', { LAB_ENABLED: '1' });
   start('content', { CONTENT_SEED: '1' });
   start('prescriptions');
 
@@ -80,7 +80,7 @@ async function main() {
  Identity    http://127.0.0.1:3002      Scheduling  http://127.0.0.1:3001
  Billing     http://127.0.0.1:3003      (sandbox gateway: no real money)
  Assistant   http://127.0.0.1:3004      (health guide; AI answers only with ASSISTANT_AI=anthropic)
- Diagnostics http://127.0.0.1:3005      (lab tests: DEMO lab, made-up reports, pay at collection)
+ Diagnostics http://127.0.0.1:3005      (lab tests: book a visit, a doctor enters the results, pay at the centre)
  Content     http://127.0.0.1:3006      (home slides and notices; sample ones in an empty database; manage as the manager below)
  Prescriptions http://127.0.0.1:3007    (a doctor writes after a visit; the patient reads it and adds the medicines to reminders)
 
@@ -98,6 +98,7 @@ async function main() {
    patient@careconnect.test   dr.rao@careconnect.test
    dr.shah@careconnect.test   dr.iyer@careconnect.test   ${ADMIN_EMAIL}
    manager@careconnect.test   (admin + patient: signs in to the app and sees Profile > Manage home content)
+   labdoctor@careconnect.test (doctor + patient: signs in to the app and sees Profile > Lab desk: mark samples taken, enter results)
 
  Phone over USB:  adb reverse tcp:3001 tcp:3001 && adb reverse tcp:3002 tcp:3002 && adb reverse tcp:3003 tcp:3003 && adb reverse tcp:3004 tcp:3004 && adb reverse tcp:3005 tcp:3005 && adb reverse tcp:3006 tcp:3006 && adb reverse tcp:3007 tcp:3007
  Stop with Ctrl+C

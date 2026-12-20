@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as catalog from './catalog';
-import { Address, OrderDoc, OrderStatus, PatientSnapshot, ResultRow, col } from './infra';
+import { OrderDoc, OrderStatus, PatientSnapshot, ResultRow, col } from './infra';
 
 export class LabError extends Error {
   constructor(public readonly status: number, public readonly code: string, message: string) {
@@ -9,23 +9,34 @@ export class LabError extends Error {
 }
 
 // ---------------------------------------------------------------- settings
-export const SLOT_CAPACITY = 4;
-const LEAD_MS = 3 * 3600_000; // a collector needs time to be arranged
+/** How the lab works: the person books a test and a time, comes to the centre and gives the sample, and a doctor enters the results,
+ *  which then appear in the person's own app. Nothing is invented and nobody comes to the house. */
+const LEAD_MS = 60 * 60_000; // a booking needs at least an hour's notice
 const IST_MS = 330 * 60_000; // India has one time zone, UTC+5:30, no daylight saving
-const WINDOW_HOURS = [6, 8, 10, 16]; // 2-hour collection windows, local time
-export const FREE_COLLECTION_FROM = 50_000; // ₹500
-export const COLLECTION_FEE = 5_000; // ₹50
+const SLOT_MINUTES = 30;
+const FIRST_SLOT_MIN = 8 * 60; // the centre opens at 08:00 and the last visit starts at 17:30 (local time)
+const LAST_SLOT_MIN = 17 * 60 + 30;
+const DAYS_AHEAD = 7;
 const MAX_ITEMS = 10;
 
-/** The simulated lab only runs on a developer's machine: real patients must never get invented results. */
-export const labDemoOn = () => process.env.LAB_DEMO === '1' && process.env.NODE_ENV !== 'production';
+export const SLOT_CAPACITY = Math.max(1, Number(process.env.LAB_SLOT_CAPACITY ?? 3));
+
+/** Booking is on only when the lab is switched on. LAB_DEMO=1 is the older name for the same switch, development only. */
+export const labsOn = () => process.env.LAB_ENABLED === '1' || (process.env.LAB_DEMO === '1' && process.env.NODE_ENV !== 'production');
+export const centre = () => ({
+  name: process.env.LAB_CENTRE_NAME?.trim() || 'Health Hub Lab',
+  address: process.env.LAB_CENTRE_ADDRESS?.trim() || 'Lab centre address not set yet (LAB_CENTRE_ADDRESS)',
+  hours: 'Open every day, 8:00 AM to 6:00 PM',
+});
 const openLimit = () => Number(process.env.OPEN_ORDERS_PER_PERSON ?? 5);
 const hourLimit = () => Number(process.env.ORDERS_PER_HOUR ?? 10);
-const stepMs = () => Math.max(1, Number(process.env.LAB_STEP_SECONDS ?? 20)) * 1000;
 
 const OPEN: OrderStatus[] = ['BOOKED', 'COLLECTOR_ASSIGNED', 'SAMPLE_COLLECTED', 'PROCESSING'];
-const FLOW: OrderStatus[] = ['BOOKED', 'COLLECTOR_ASSIGNED', 'SAMPLE_COLLECTED', 'PROCESSING', 'REPORT_READY'];
-const COLLECTORS = ['Ravi', 'Imran', 'Sunita', 'Joseph', 'Meena', 'Arjun']; // demo names, no phone numbers
+const NOT_YET_COLLECTED: OrderStatus[] = ['BOOKED', 'COLLECTOR_ASSIGNED'];
+const COLLECTED: OrderStatus[] = ['SAMPLE_COLLECTED', 'PROCESSING'];
+
+/** Orders made under the old home-collection design show as the nearest current step. */
+const current = (s: OrderStatus): OrderStatus => (s === 'COLLECTOR_ASSIGNED' ? 'BOOKED' : s === 'PROCESSING' ? 'SAMPLE_COLLECTED' : s);
 
 // ---------------------------------------------------------------- slots
 export interface Slot {
@@ -37,10 +48,10 @@ export interface Slot {
 function windows(now: number): { start: number; end: number }[] {
   const dayStart = Math.floor((now + IST_MS) / 86_400_000) * 86_400_000 - IST_MS;
   const out: { start: number; end: number }[] = [];
-  for (let d = 0; d < 7; d++) {
-    for (const h of WINDOW_HOURS) {
-      const start = dayStart + d * 86_400_000 + h * 3600_000;
-      if (start >= now + LEAD_MS) out.push({ start, end: start + 2 * 3600_000 });
+  for (let d = 0; d < DAYS_AHEAD; d++) {
+    for (let m = FIRST_SLOT_MIN; m <= LAST_SLOT_MIN; m += SLOT_MINUTES) {
+      const start = dayStart + d * 86_400_000 + m * 60_000;
+      if (start >= now + LEAD_MS) out.push({ start, end: start + SLOT_MINUTES * 60_000 });
     }
   }
   return out;
@@ -57,12 +68,12 @@ export async function slots(now = Date.now()): Promise<Slot[]> {
 
 const isDuplicateKey = (e: unknown) => typeof e === 'object' && e !== null && (e as { code?: number }).code === 11000;
 
-/** One atomic step: a window can never hold more than SLOT_CAPACITY collections, however many people book at once. */
+/** One atomic step: a time can never hold more than SLOT_CAPACITY visits, however many people book at once. */
 async function reserve(startIso: string): Promise<boolean> {
   try {
     return !!(await col.slots().findOneAndUpdate({ _id: startIso, taken: { $lt: SLOT_CAPACITY } }, { $inc: { taken: 1 } }, { upsert: true, returnDocument: 'after' }));
   } catch (e) {
-    if (isDuplicateKey(e)) return false; // the window exists and is full: the upsert tried to create it again
+    if (isDuplicateKey(e)) return false; // the time exists and is full: the upsert tried to create it again
     throw e;
   }
 }
@@ -100,28 +111,6 @@ function parsePatient(v: unknown): PatientSnapshot {
   return out;
 }
 
-function parseAddress(v: unknown): Address {
-  if (typeof v !== 'object' || v === null) throw bad('address is required');
-  const o = v as Record<string, unknown>;
-  const phone = String(o.contactPhone ?? '').replace(/[\s-]/g, '').replace(/^(\+91|91|0)(?=\d{10}$)/, '');
-  if (!/^[6-9]\d{9}$/.test(phone)) throw bad('contact phone must be a 10-digit Indian mobile number');
-  const pincode = String(o.pincode ?? '').trim();
-  if (!/^\d{6}$/.test(pincode)) throw bad('PIN code must be 6 digits');
-  const a: Address = {
-    contactName: text(o.contactName, 'contact name', 2, 60),
-    contactPhone: phone,
-    line1: text(o.line1, 'address line 1', 3, 120),
-    city: text(o.city, 'city', 2, 60),
-    state: text(o.state, 'state', 2, 60),
-    pincode,
-  };
-  const line2 = optionalText(o.line2, 'address line 2', 120);
-  if (line2) a.line2 = line2;
-  const landmark = optionalText(o.landmark, 'landmark', 80);
-  if (landmark) a.landmark = landmark;
-  return a;
-}
-
 function parseItems(v: unknown) {
   if (!Array.isArray(v) || v.length < 1 || v.length > MAX_ITEMS) throw bad(`choose 1 to ${MAX_ITEMS} tests or packages`);
   const items = v.map((id) => {
@@ -140,37 +129,35 @@ function parseItems(v: unknown) {
 }
 
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+const refOf = (o: OrderDoc) => o.id.slice(0, 8).toUpperCase(); // what the person shows at the desk
 
 // ---------------------------------------------------------------- views
 export function view(o: OrderDoc) {
+  const c = centre();
   return {
     id: o.id,
-    status: o.status,
+    ref: refOf(o),
+    status: current(o.status),
     items: o.items,
-    subtotalMinor: o.subtotalMinor,
-    collectionFeeMinor: o.collectionFeeMinor,
     totalMinor: o.totalMinor,
     currency: o.currency,
     patient: o.patient,
-    address: o.address,
     slotStart: o.slotStart.toISOString(),
     slotEnd: o.slotEnd.toISOString(),
-    payment: { method: 'pay_at_collection', status: o.paymentStatus },
-    collector: o.collector,
-    timeline: o.history.map((h) => ({ status: h.status, at: h.at.toISOString() })),
+    centre: { name: c.name, address: c.address, hours: c.hours },
+    payment: { method: 'pay_at_centre', status: o.paymentStatus },
+    timeline: o.history.filter((h) => h.status === current(h.status)).map((h) => ({ status: h.status, at: h.at.toISOString() })),
     reportReady: o.status === 'REPORT_READY',
-    demo: true,
     createdAt: o.createdAt.toISOString(),
   };
 }
 
-// ---------------------------------------------------------------- booking
+// ---------------------------------------------------------------- booking (the person)
 export async function book(userId: string, body: Record<string, unknown>): Promise<{ order: ReturnType<typeof view>; created: boolean }> {
-  if (!labDemoOn()) throw new LabError(501, 'LAB_NOT_CONFIGURED', 'Lab tests are not available yet.');
+  if (!labsOn()) throw new LabError(501, 'LAB_NOT_CONFIGURED', 'Lab tests are not available yet.');
   if (!isId(body?.orderId)) throw bad('orderId must be a UUID');
   const items = parseItems(body.items);
   const patient = parsePatient(body.patient);
-  const address = parseAddress(body.address);
   const slotIso = typeof body.slotStart === 'string' ? body.slotStart : '';
   const slotDate = new Date(slotIso);
   if (Number.isNaN(slotDate.getTime())) throw bad('slotStart is required');
@@ -178,7 +165,7 @@ export async function book(userId: string, body: Record<string, unknown>): Promi
 
   const _id = `${userId}:${body.orderId.toLowerCase()}`;
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ i: items.map((i) => i.id).sort(), patient, address, s: slotKey }))
+    .update(JSON.stringify({ i: items.map((i) => i.id).sort(), patient, s: slotKey }))
     .digest('hex');
 
   const existing = await col.orders().findOne({ _id });
@@ -200,28 +187,26 @@ export async function book(userId: string, body: Record<string, unknown>): Promi
 
   // The price is worked out here, from the catalogue: nothing the app sends can change it.
   const subtotal = items.reduce((n, i) => n + i.priceMinor, 0);
-  const fee = subtotal >= FREE_COLLECTION_FROM ? 0 : COLLECTION_FEE;
 
   if (!(await reserve(slotKey))) throw new LabError(409, 'SLOT_FULL', 'That time just filled up. Please pick another.');
   const at = new Date(now);
   const doc: OrderDoc = {
     _id,
     id: body.orderId.toLowerCase(),
+    deskId: randomUUID(),
     userId,
     fingerprint,
     items: items.map((i) => ({ id: i.id, kind: i.kind, name: i.name, priceMinor: i.priceMinor })),
     subtotalMinor: subtotal,
-    collectionFeeMinor: fee,
-    totalMinor: subtotal + fee,
+    collectionFeeMinor: 0,
+    totalMinor: subtotal,
     currency: 'INR',
     patient,
-    address,
     slotStart: new Date(window.start),
     slotEnd: new Date(window.end),
     status: 'BOOKED',
     paymentStatus: 'due',
     history: [{ status: 'BOOKED', at }],
-    nextStepAt: new Date(now + stepMs()),
     createdAt: at,
     updatedAt: at,
   };
@@ -257,13 +242,13 @@ export async function get(userId: string, id: string) {
 export async function cancel(userId: string, id: string) {
   const o = await mine(userId, id);
   if (o.status === 'CANCELLED') return view(o); // asking twice is harmless
-  if (o.status !== 'BOOKED' && o.status !== 'COLLECTOR_ASSIGNED') {
-    throw new LabError(409, 'NOT_CANCELLABLE', 'The sample has already been collected, so this booking cannot be cancelled.');
+  if (!NOT_YET_COLLECTED.includes(o.status)) {
+    throw new LabError(409, 'NOT_CANCELLABLE', 'The sample has already been taken, so this booking cannot be cancelled.');
   }
   const at = new Date();
   const done = await col.orders().findOneAndUpdate(
-    { _id: o._id, status: { $in: ['BOOKED', 'COLLECTOR_ASSIGNED'] } },
-    { $set: { status: 'CANCELLED', paymentStatus: 'void', nextStepAt: null, updatedAt: at }, $push: { history: { status: 'CANCELLED', at } } },
+    { _id: o._id, status: { $in: NOT_YET_COLLECTED } },
+    { $set: { status: 'CANCELLED', paymentStatus: 'void', updatedAt: at }, $push: { history: { status: 'CANCELLED', at } } },
     { returnDocument: 'after' },
   );
   if (!done) return view(await mine(userId, id)); // it moved on at the same moment: report where it is now
@@ -278,72 +263,150 @@ export async function report(userId: string, id: string) {
     orderId: o.id,
     patient: o.patient,
     generatedAt: o.report.generatedAt.toISOString(),
-    demo: true,
-    notice: 'DEMO REPORT. These values were made up by the app for testing. They are not from a real laboratory and mean nothing about your health.',
+    reviewedBy: o.report.reviewedBy.name,
+    note: o.report.note ?? null,
+    demo: false,
+    notice: `Results entered by ${o.report.reviewedBy.name}.`,
     results: o.report.results,
   };
 }
 
 /** The person deleted their account: their lab data goes, and any places they were holding are given back. */
 export async function forgetPerson(userId: string): Promise<void> {
-  const open = await col.orders().find({ userId, status: { $in: ['BOOKED', 'COLLECTOR_ASSIGNED'] } }, { projection: { slotStart: 1 } }).toArray();
+  const open = await col.orders().find({ userId, status: { $in: NOT_YET_COLLECTED } }, { projection: { slotStart: 1 } }).toArray();
   for (const o of open) await release(o.slotStart.toISOString());
   await col.orders().deleteMany({ userId });
 }
 
-// ---------------------------------------------------------------- the simulated lab
-function random(seed: string): () => number {
-  let h = 2166136261;
-  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  let a = h >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+// ---------------------------------------------------------------- the lab desk (doctors and staff)
+export const flagOf = (value: number, low: number, high: number): ResultRow['flag'] => (low > 0 && value < low ? 'low' : value > high ? 'high' : 'normal');
+
+/** The desk addresses an order by its own server-made id, never by the id the person's app chose. */
+async function withDeskId(o: OrderDoc): Promise<OrderDoc> {
+  if (o.deskId) return o;
+  const deskId = randomUUID(); // an order made before desk ids existed
+  const r = await col.orders().findOneAndUpdate({ _id: o._id, deskId: { $exists: false } }, { $set: { deskId } }, { returnDocument: 'after' });
+  return r ?? (await col.orders().findOne({ _id: o._id })) ?? { ...o, deskId };
+}
+
+function deskSummary(o: OrderDoc) {
+  return {
+    id: o.deskId as string,
+    ref: refOf(o),
+    status: current(o.status),
+    patient: { name: o.patient.name, relation: o.patient.relation ?? null, gender: o.patient.gender ?? null, birthYear: o.patient.birthYear ?? null },
+    items: o.items.map((i) => i.name),
+    slotStart: o.slotStart.toISOString(),
+    slotEnd: o.slotEnd.toISOString(),
+    payment: { method: 'pay_at_centre', status: o.paymentStatus, totalMinor: o.totalMinor, currency: o.currency },
+    createdAt: o.createdAt.toISOString(),
   };
 }
 
-export const flagOf = (value: number, low: number, high: number): ResultRow['flag'] => (low > 0 && value < low ? 'low' : value > high ? 'high' : 'normal');
-
-/** Made-up values, the same every time for one order, about three in four inside the typical range. */
-export function demoResults(orderId: string, itemIds: string[]): ResultRow[] {
-  const rnd = random(orderId);
-  const tests = new Map<string, catalog.LabTest>();
-  for (const id of itemIds) for (const t of catalog.testsOf(catalog.find(id)!)) tests.set(t.id, t);
-  const rows: ResultRow[] = [];
-  for (const t of tests.values()) {
-    for (const p of t.params) {
-      const span = p.low > 0 ? p.high - p.low : p.high;
-      let v: number;
-      if (rnd() < 0.75) v = p.low > 0 ? p.low + rnd() * span : p.high * (0.3 + rnd() * 0.7);
-      else if (p.low > 0 && rnd() < 0.5) v = p.low - rnd() * 0.15 * span;
-      else v = p.high + (0.03 + rnd() * 0.2) * span;
-      const f = 10 ** p.decimals;
-      v = Math.max(0, Math.round(v * f) / f);
-      rows.push({ testId: t.id, testName: t.name, name: p.name, value: v, unit: p.unit, low: p.low, high: p.high, decimals: p.decimals, flag: flagOf(v, p.low, p.high) });
+/** The values a doctor fills in: every parameter of every test in the order, with its typical range. */
+function formOf(o: OrderDoc) {
+  const out: { testId: string; testName: string; params: { code: string; name: string; unit: string; low: number; high: number; decimals: number }[] }[] = [];
+  for (const i of o.items) {
+    for (const t of catalog.testsOf(catalog.find(i.id)!)) {
+      out.push({ testId: t.id, testName: t.name, params: t.params.map((p) => ({ code: p.code, name: p.name, unit: p.unit, low: p.low, high: p.high, decimals: p.decimals })) });
     }
   }
+  return out;
+}
+
+export async function deskList(which: string | undefined, q: string | undefined) {
+  const ready = which === 'ready';
+  const needle = (q ?? '').trim().toLowerCase();
+  const found = await col.orders()
+    .find(ready ? { status: 'REPORT_READY' } : { status: { $in: OPEN } })
+    .sort(ready ? { updatedAt: -1 } : { slotStart: 1 })
+    .limit(ready ? 30 : 100)
+    .toArray();
+  const rows: ReturnType<typeof deskSummary>[] = [];
+  for (const o of found) {
+    const s = deskSummary(await withDeskId(o));
+    if (!needle || s.ref.toLowerCase().startsWith(needle) || s.patient.name.toLowerCase().includes(needle)) rows.push(s);
+  }
+  return { orders: rows };
+}
+
+async function byDeskId(id: string): Promise<OrderDoc> {
+  const o = isId(id) ? await col.orders().findOne({ deskId: id.toLowerCase() }) : null;
+  if (!o) throw new LabError(404, 'NOT_FOUND', 'Order not found.');
+  return o;
+}
+
+export async function deskGet(id: string) {
+  const o = await byDeskId(id);
+  return {
+    ...deskSummary(o),
+    form: formOf(o),
+    report: o.status === 'REPORT_READY' && o.report ? { generatedAt: o.report.generatedAt.toISOString(), reviewedBy: o.report.reviewedBy.name, note: o.report.note ?? null, results: o.report.results } : null,
+  };
+}
+
+/** The person has arrived and the sample is taken. Asking twice is harmless. */
+export async function deskCollect(id: string, staffId: string) {
+  const o = await byDeskId(id);
+  if (o.status === 'CANCELLED') throw new LabError(409, 'CANCELLED', 'This booking was cancelled.');
+  if (o.status !== 'REPORT_READY' && !COLLECTED.includes(o.status)) {
+    const at = new Date();
+    await col.orders().updateOne(
+      { _id: o._id, status: { $in: NOT_YET_COLLECTED } },
+      { $set: { status: 'SAMPLE_COLLECTED', paymentStatus: 'paid', collectedBy: staffId, updatedAt: at }, $push: { history: { status: 'SAMPLE_COLLECTED', at } } },
+    );
+  }
+  return deskSummary(await byDeskId(id));
+}
+
+/** Checks the doctor's values against the order: every parameter exactly once, numbers only. The flags are worked out here. */
+function parseResults(o: OrderDoc, v: unknown): ResultRow[] {
+  if (!Array.isArray(v)) throw bad('results are required');
+  const given = new Map<string, number>();
+  for (const r of v) {
+    if (typeof r !== 'object' || r === null) throw bad('each result needs a test, a parameter and a value');
+    const x = r as Record<string, unknown>;
+    const key = `${String(x.testId)}/${String(x.code)}`;
+    if (given.has(key)) throw bad(`${String(x.code)} was entered twice`);
+    if (typeof x.value !== 'number' || !Number.isFinite(x.value) || x.value < 0 || x.value > 10_000_000) throw bad(`the value for ${String(x.code)} must be a number from 0 up`);
+    given.set(key, x.value);
+  }
+  const rows: ResultRow[] = [];
+  for (const t of formOf(o)) {
+    for (const p of t.params) {
+      const key = `${t.testId}/${p.code}`;
+      const raw = given.get(key);
+      if (raw === undefined) throw bad(`${p.name} (${t.testName}) is missing`);
+      given.delete(key);
+      const f = 10 ** p.decimals;
+      const value = Math.round(raw * f) / f;
+      rows.push({ testId: t.testId, testName: t.testName, name: p.name, value, unit: p.unit, low: p.low, high: p.high, decimals: p.decimals, flag: flagOf(value, p.low, p.high) });
+    }
+  }
+  if (given.size > 0) throw bad(`${[...given.keys()][0]} is not part of this order`);
   return rows;
 }
 
-async function advance(o: OrderDoc, now: Date): Promise<boolean> {
-  const next = FLOW[FLOW.indexOf(o.status) + 1];
-  if (!next) return false;
-  const set: Record<string, unknown> = { status: next, updatedAt: now, nextStepAt: next === 'REPORT_READY' ? null : new Date(now.getTime() + stepMs()) };
-  if (next === 'COLLECTOR_ASSIGNED') set.collector = { firstName: COLLECTORS[parseInt(createHash('md5').update(o.id).digest('hex').slice(0, 6), 16) % COLLECTORS.length] };
-  if (next === 'SAMPLE_COLLECTED') set.paymentStatus = 'paid';
-  if (next === 'REPORT_READY') set.report = { generatedAt: now, demo: true, results: demoResults(o.id, o.items.map((i) => i.id)) };
-  const r = await col.orders().updateOne({ _id: o._id, status: o.status, nextStepAt: { $lte: now } }, { $set: set, $push: { history: { status: next, at: now } } });
-  return r.modifiedCount === 1;
-}
-
-/** Moves every order whose next step is due one step along. Safe to run often and from more than one place. */
-export async function advanceDue(now = new Date()): Promise<number> {
-  if (!labDemoOn()) return 0;
-  let moved = 0;
-  for (const o of await col.orders().find({ nextStepAt: { $lte: now } }).limit(100).toArray()) {
-    if (await advance(o, now)) moved++;
+/** The doctor enters the results. Once. The person's app shows them from that moment. */
+export async function deskReport(id: string, staffId: string, body: Record<string, unknown>) {
+  const o = await byDeskId(id);
+  const doctorName = text(body.doctorName, 'doctor name', 2, 60);
+  const note = optionalText(body.note, 'note', 500);
+  const results = parseResults(o, body.results);
+  const at = new Date();
+  const done = await col.orders().findOneAndUpdate(
+    { _id: o._id, status: { $in: COLLECTED } },
+    {
+      $set: { status: 'REPORT_READY', updatedAt: at, report: { generatedAt: at, results, reviewedBy: { id: staffId, name: doctorName }, ...(note ? { note } : {}) } },
+      $push: { history: { status: 'REPORT_READY', at } },
+    },
+    { returnDocument: 'after' },
+  );
+  if (!done) {
+    const now = await byDeskId(id);
+    if (now.status === 'REPORT_READY') throw new LabError(409, 'REPORT_EXISTS', 'A report was already entered for this order. It cannot be changed.');
+    if (now.status === 'CANCELLED') throw new LabError(409, 'CANCELLED', 'This booking was cancelled.');
+    throw new LabError(409, 'SAMPLE_NOT_COLLECTED', 'Mark the sample as taken first.');
   }
-  return moved;
+  return deskSummary(done);
 }

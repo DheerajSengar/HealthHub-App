@@ -42,24 +42,19 @@ LabOrder reportReady(
   );
   return LabOrder(
     id: o.id,
+    ref: o.ref,
     status: o.status,
     items: o.items,
-    subtotalMinor: o.subtotalMinor,
-    collectionFeeMinor: o.collectionFeeMinor,
     totalMinor: o.totalMinor,
     patientName: o.patientName,
     patientRelation: o.patientRelation,
-    addressLine: o.addressLine,
+    centre: o.centre,
     slotStart: now.subtract(const Duration(days: 2)),
-    slotEnd: now
-        .subtract(const Duration(days: 2))
-        .add(const Duration(hours: 2)),
+    slotEnd: now.subtract(const Duration(days: 2)).add(const Duration(minutes: 30)),
     paid: true,
-    collectorName: null,
     timeline: {LabStatus.reportReady: now.subtract(readyAgo)},
     createdAt: now.subtract(const Duration(days: 3)),
-  );
-}
+  );}
 
 List<AppNote> notesFor({
   List<Notice> notices = const [],
@@ -524,7 +519,7 @@ void main() {
       await tester.tap(find.text('Your lab report is ready'));
       await tester.pumpAndSettle();
       expect(find.text('Notifications'), findsNothing);
-      expect(find.textContaining('DEMO'), findsWidgets);
+      expect(find.textContaining('Entered by Dr. Kavita Menon'), findsOneWidget);
     });
 
     testWidgets('nothing to show says so kindly', (tester) async {

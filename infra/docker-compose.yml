@@ -151,7 +151,8 @@ services:
       MONGO_URL: mongodb://mongo:27017/?directConnection=true
       MONGO_DB: careconnect_diagnostics
       AMQP_URL: amqp://careconnect:dev_only_password@rabbitmq:5672
-      # No real lab is connected, so booking answers 501 until one is. LAB_DEMO=1 (made-up reports) is refused in production.
+      # Booking answers 501 until the lab is switched on: set LAB_ENABLED=1 with LAB_CENTRE_NAME and LAB_CENTRE_ADDRESS (patients are
+      # told where to go). Doctors enter the results; nothing is invented.
     ports: ["127.0.0.1:3005:3005"]
     depends_on:
       mongo: { condition: service_healthy }

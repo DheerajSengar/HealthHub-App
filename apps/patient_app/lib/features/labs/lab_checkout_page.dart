@@ -4,14 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/api/api_exception.dart';
 import 'package:patient_app/core/format.dart';
 import 'package:patient_app/features/labs/labs_models.dart';
-import 'package:patient_app/features/labs/labs_page.dart' show DemoLabBanner;
 import 'package:patient_app/features/profile/profile_models.dart';
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/async_states.dart';
 import 'package:patient_app/shared/ui.dart';
 import 'package:uuid/uuid.dart';
 
-/// Who the sample is for, where it is collected, and when. Payment is made to the collector.
+/// Who the sample is for and when they will visit the lab centre. Payment is made at the centre.
 class LabCheckoutPage extends ConsumerStatefulWidget {
   const LabCheckoutPage({super.key});
 
@@ -22,7 +21,6 @@ class LabCheckoutPage extends ConsumerStatefulWidget {
 class _LabCheckoutPageState extends ConsumerState<LabCheckoutPage> {
   /// null = the signed-in person.
   String? _memberId;
-  String? _addressId;
   DateTime? _slot;
   DateTime? _day;
   bool _busy = false;
@@ -31,12 +29,7 @@ class _LabCheckoutPageState extends ConsumerState<LabCheckoutPage> {
   /// Chosen once and sent again on every retry, so a lost reply never books twice.
   String _orderId = const Uuid().v4();
 
-  Address? _address(List<Address> list) {
-    if (list.isEmpty) return null;
-    return list.firstWhere((a) => a.id == _addressId, orElse: () => list.firstWhere((a) => a.isDefault, orElse: () => list.first));
-  }
-
-  Future<void> _book(List<LabItem> items, Map<String, dynamic> patient, Address address) async {
+  Future<void> _book(List<LabItem> items, Map<String, dynamic> patient) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -46,16 +39,6 @@ class _LabCheckoutPageState extends ConsumerState<LabCheckoutPage> {
         orderId: _orderId,
         items: [for (final i in items) i.id],
         patient: patient,
-        address: {
-          'contactName': address.contactName,
-          'contactPhone': address.contactPhone,
-          'line1': address.line1,
-          if (address.line2.isNotEmpty) 'line2': address.line2,
-          if (address.landmark.isNotEmpty) 'landmark': address.landmark,
-          'city': address.city,
-          'state': address.state,
-          'pincode': address.pincode,
-        },
         slotStart: _slot!,
       );
       ref.read(labCartProvider.notifier).clear();
@@ -85,16 +68,13 @@ class _LabCheckoutPageState extends ConsumerState<LabCheckoutPage> {
     final info = ref.watch(labInfoProvider).asData?.value;
     final profile = ref.watch(profileProvider).asData?.value;
     final members = ref.watch(membersProvider).asData?.value ?? const <Member>[];
-    final addresses = ref.watch(addressesProvider);
     final slots = ref.watch(labSlotsProvider);
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
 
     final items = [for (final id in cart) ...?catalog.asData?.value.where((i) => i.id == id)];
     final subtotal = items.fold<int>(0, (n, i) => n + i.priceMinor);
-    final fee = info?.feeFor(subtotal) ?? 0;
     final fasting = items.fold<int>(0, (n, i) => i.fastingHours > n ? i.fastingHours : n);
-    final address = _address(addresses.asData?.value ?? const []);
     final member = _memberId == null ? null : members.where((m) => m.id == _memberId).firstOrNull;
 
     final Map<String, dynamic>? patient = member != null
@@ -103,16 +83,15 @@ class _LabCheckoutPageState extends ConsumerState<LabCheckoutPage> {
             ? null
             : {'name': profile.name, 'relation': 'self', if (profile.gender != null) 'gender': profile.gender!.code, if (profile.birthYear != null) 'birthYear': profile.birthYear};
 
-    final ready = items.isNotEmpty && patient != null && address != null && _slot != null && !_busy;
+    final ready = items.isNotEmpty && patient != null && _slot != null && !_busy;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Book sample collection')),
+      appBar: AppBar(title: const Text('Book a lab visit')),
       body: items.isEmpty && catalog.hasValue
           ? const EmptyView(icon: Icons.shopping_basket_outlined, title: 'Your cart is empty', message: 'Go back and add a test.')
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
-                const DemoLabBanner(),
                 const FieldLabel('Who is it for'),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   ChoiceChip(label: const Text('Myself'), selected: _memberId == null, onSelected: (_) => setState(() => _memberId = null)),
@@ -120,40 +99,17 @@ class _LabCheckoutPageState extends ConsumerState<LabCheckoutPage> {
                     ChoiceChip(label: Text('${m.name} (${m.relation.label})'), selected: _memberId == m.id, onSelected: (_) => setState(() => _memberId = m.id)),
                 ]),
                 const SizedBox(height: 20),
-                const FieldLabel('Collection address'),
-                addresses.when(
-                  skipLoadingOnReload: true,
-                  loading: () => const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator())),
-                  error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(addressesProvider)),
-                  data: (list) => list.isEmpty
-                      ? Card(
-                          child: ListTile(
-                            leading: const Icon(Icons.add_location_alt_outlined),
-                            title: const Text('Add an address'),
-                            subtitle: const Text('The collector needs somewhere to come.'),
-                            onTap: () async {
-                              await context.push('/profile/addresses/new');
-                              ref.invalidate(addressesProvider);
-                            },
-                          ),
-                        )
-                      : Column(children: [
-                          for (final a in list)
-                            Card(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              color: a.id == address?.id ? c.primaryContainer.withValues(alpha: 0.5) : null,
-                              child: ListTile(
-                                leading: Icon(a.id == address?.id ? Icons.radio_button_checked : Icons.radio_button_unchecked, color: c.primary),
-                                title: Text('${a.label.label} · ${a.contactName}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                subtitle: Text('${a.streetLine}\n${a.areaLine}'),
-                                isThreeLine: true,
-                                onTap: () => setState(() => _addressId = a.id),
-                              ),
-                            ),
-                        ]),
+                const FieldLabel('Where to go'),
+                Card(
+                  child: ListTile(
+                    leading: Icon(Icons.local_hospital_outlined, color: c.primary),
+                    title: Text(info?.centre.name ?? 'Lab centre', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text([if ((info?.centre.address ?? '').isNotEmpty) info!.centre.address, if ((info?.centre.hours ?? '').isNotEmpty) info!.centre.hours].join('\n')),
+                    isThreeLine: (info?.centre.hours ?? '').isNotEmpty,
+                  ),
                 ),
                 const SizedBox(height: 20),
-                const FieldLabel('Collection time'),
+                const FieldLabel('Visit time'),
                 if (fasting > 0)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -196,9 +152,8 @@ class _LabCheckoutPageState extends ConsumerState<LabCheckoutPage> {
                         ),
                       const Divider(),
                       _Line('Tests', formatMoney(subtotal, 'INR')),
-                      _Line('Home collection', fee == 0 ? 'Free' : formatMoney(fee, 'INR')),
                       const SizedBox(height: 4),
-                      _Line('To pay', formatMoney(subtotal + fee, 'INR'), bold: true),
+                      _Line('To pay at the centre', formatMoney(subtotal, 'INR'), bold: true),
                     ]),
                   ),
                 ),
@@ -206,12 +161,12 @@ class _LabCheckoutPageState extends ConsumerState<LabCheckoutPage> {
                 Row(children: [
                   Icon(Icons.payments_outlined, size: 18, color: c.onSurfaceVariant),
                   const SizedBox(width: 8),
-                  Expanded(child: Text('You pay the collector when the sample is taken. Nothing is charged now.', style: t.bodySmall)),
+                  Expanded(child: Text('You pay at the centre when you give the sample. Nothing is charged now.', style: t.bodySmall)),
                 ]),
                 if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: TextStyle(color: c.error))),
                 const SizedBox(height: 16),
                 FilledButton(
-                  onPressed: ready ? () => _book(items, patient, address) : null,
+                  onPressed: ready ? () => _book(items, patient) : null,
                   child: _busy ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Confirm booking'),
                 ),
               ],
@@ -247,7 +202,7 @@ class _SlotPicker extends StatelessWidget {
     for (final s in slots) {
       byDay.putIfAbsent(dayOnly(s.startAt), () => []).add(s);
     }
-    if (byDay.isEmpty) return const Text('No collection times are available right now.');
+    if (byDay.isEmpty) return const Text('No visit times are available right now.');
     final days = byDay.keys.toList()..sort();
     final shown = day != null && byDay.containsKey(day) ? day! : days.first;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

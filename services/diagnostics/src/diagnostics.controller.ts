@@ -33,13 +33,11 @@ export class DiagnosticsController {
   @Roles('patient')
   info() {
     return {
-      available: orders.labDemoOn(),
-      demo: true,
-      payment: 'pay_at_collection',
-      collectionFeeMinor: orders.COLLECTION_FEE,
-      freeCollectionFromMinor: orders.FREE_COLLECTION_FROM,
+      available: orders.labsOn(),
+      payment: 'pay_at_centre',
+      centre: orders.centre(),
       categories: catalog.CATEGORIES,
-      notice: 'Demo lab: there is no real laboratory behind this yet. Reports contain made-up values.',
+      notice: 'Book a time, visit the lab centre and give your sample. Your doctor enters the results and they appear here in the app.',
     };
   }
 
@@ -94,5 +92,32 @@ export class DiagnosticsController {
   @Roles('patient')
   report(@Req() req: Me, @Param('id') id: string) {
     return orders.report(req.user.id, id);
+  }
+
+  // ---- The lab desk: doctors (and admins) see who is coming, mark the sample as taken and enter the results.
+  @Get('desk/orders')
+  @Roles('doctor', 'admin')
+  deskList(@Query('status') status?: string, @Query('q') q?: string) {
+    return orders.deskList(status, typeof q === 'string' ? q.slice(0, 60) : undefined);
+  }
+
+  @Get('desk/orders/:id')
+  @Roles('doctor', 'admin')
+  deskGet(@Param('id') id: string) {
+    return orders.deskGet(id);
+  }
+
+  @Post('desk/orders/:id/collect')
+  @Roles('doctor', 'admin')
+  @HttpCode(200)
+  deskCollect(@Req() req: Me, @Param('id') id: string) {
+    return orders.deskCollect(id, req.user.id);
+  }
+
+  @Post('desk/orders/:id/report')
+  @Roles('doctor', 'admin')
+  @HttpCode(200)
+  deskReport(@Req() req: Me, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return orders.deskReport(id, req.user.id, body ?? {});
   }
 }

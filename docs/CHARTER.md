@@ -175,11 +175,11 @@ NestJS (TypeScript) services, MongoDB per service (database-per-service; a stand
 - **Money that should not be kept is given back automatically:** a payment after the hold ended, a second payment for one visit, a top-up that would overfill the wallet. Refunds carry an idempotency key.
 - **Configuration fails closed:** a partial Razorpay setting stops the service; a live key is refused outside production; the gateway address can only be overridden outside production (for the test stand-in); the sandbox stays refused in production.
 - **Not yet proven against the real service** (see README): it needs a test-mode run with real `rzp_test_` keys.
-## ADR-009: Lab tests are a separate Diagnostics service with a simulated lab
+## ADR-009: Lab tests are a separate Diagnostics service, run as a visit to the centre
 
-**Decision.** Lab tests live in their own service (`services/diagnostics`, port 3005, database `careconnect_diagnostics`). A simulated lab (`LAB_DEMO=1`, development only) moves orders along and writes clearly labelled DEMO reports. Payment is at sample collection.
+**Decision.** Lab tests live in their own service (`services/diagnostics`, port 3005, database `careconnect_diagnostics`). The person books tests and a 30-minute visit time, goes to the lab centre, gives the sample and pays there. A doctor or admin signed in to the app opens the lab desk, marks the sample taken and types in the results; the report then shows in the person's app with the doctor's name. Nothing is simulated or made up: the results are exactly what the doctor entered. There is no home collection.
 
-**Why.** Booking, slots, status and reports are a different business capability from visits and money, and a real partner lab will plug in behind this service without touching the others. No real lab account exists, so inventing results is only acceptable when it can never be mistaken for real: `demo: true` on every report, a banner in the app, and a refusal to run in production. Paying the collector avoids tying Billing (whose payments are keyed on an appointment) to a second kind of order.
+**Why.** Booking, visit times, status and reports are a different business capability from visits and money, and a real partner lab will plug in behind this service without touching the others. A lab that checks people in and a doctor who types results needs no courier, no tracking and no invented data. Values are validated and low/high is worked out on the server, and a report can be sent once only, so a slip cannot silently change what a patient was told. Paying at the centre avoids tying Billing (whose payments are keyed on an appointment) to a second kind of order.
 
 **Consequences.** Replacing the simulator with a partner means a new adapter and webhook; the catalogue and prices must come from them. Online prepay needs Billing to support more than appointments.
 

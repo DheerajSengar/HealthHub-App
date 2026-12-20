@@ -1,8 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/config.dart';
-import 'package:patient_app/features/assistant/message_bubble.dart'
-    show CallButton;
 import 'package:patient_app/features/emergency/emergency_contacts.dart';
 import 'package:patient_app/providers.dart';
 import 'package:patient_app/shared/ui.dart';
@@ -27,27 +25,66 @@ class EmergencySheet extends ConsumerWidget {
     final contacts =
         ref.watch(emergencyContactsProvider).value?.items ??
         const <EmergencyContact>[];
+    final c = t.colorScheme;
     return SheetFrame(
-      title: const Text('Emergency'),
+      title: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: c.errorContainer,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.emergency, size: 22, color: c.error),
+          ),
+          const SizedBox(width: 12),
+          const Text('Emergency'),
+        ],
+      ),
       subtitle:
           'Opens your phone\'s dialler with the number ready. You press call.',
       children: [
-        const SizedBox(
-          width: double.infinity,
-          child: CallButton(
-            number: AppConfig.emergencyAmbulance,
-            label: 'Call ambulance (${AppConfig.emergencyAmbulance})',
-          ),
+        _BigCall(
+          number: AppConfig.emergencyAmbulance,
+          label: 'Call ambulance (${AppConfig.emergencyAmbulance})',
+          hint: 'Medical emergency',
+          icon: Icons.local_hospital_rounded,
+          primary: true,
         ),
         const SizedBox(height: 10),
-        const SizedBox(
-          width: double.infinity,
-          child: CallButton(
-            number: AppConfig.emergencyGeneral,
-            label: 'Call emergency services (${AppConfig.emergencyGeneral})',
+        _BigCall(
+          number: AppConfig.emergencyGeneral,
+          label: 'Call emergency services (${AppConfig.emergencyGeneral})',
+          hint: 'Police, fire or any other help',
+          icon: Icons.shield_outlined,
+          primary: false,
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: c.errorContainer.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.warning_amber_rounded, size: 20, color: c.error),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Call straight away if someone is unconscious, not breathing, has chest pain, heavy bleeding, '
+                  'signs of a stroke, or has been seriously hurt. This app cannot send an ambulance for you.',
+                  style: t.textTheme.bodySmall?.copyWith(
+                    color: c.onErrorContainer,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 24),
         Row(
           children: [
             Expanded(
@@ -76,21 +113,115 @@ class EmergencySheet extends ConsumerWidget {
               child: _ContactRow(contact: c),
             ),
         const SizedBox(height: 12),
-        Text(
-          'Call straight away if someone is unconscious, not breathing, has chest pain, heavy bleeding, '
-          'signs of a stroke, or has been seriously hurt. This app cannot send an ambulance for you.',
-          style: t.textTheme.bodyMedium?.copyWith(
-            color: t.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Your contacts are saved only on this phone.',
-          style: t.textTheme.bodySmall?.copyWith(
-            color: t.colorScheme.onSurfaceVariant,
-          ),
+        Row(
+          children: [
+            Icon(Icons.lock_outline, size: 14, color: c.onSurfaceVariant),
+            const SizedBox(width: 6),
+            Text(
+              'Your contacts are saved only on this phone.',
+              style: t.textTheme.bodySmall?.copyWith(
+                color: c.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       ],
+    );
+  }
+}
+
+/// A large, easy-to-hit call card. The primary one (ambulance) is solid red; the other is a quiet outlined card.
+class _BigCall extends ConsumerWidget {
+  const _BigCall({
+    required this.number,
+    required this.label,
+    required this.hint,
+    required this.icon,
+    required this.primary,
+  });
+  final String number;
+  final String label;
+  final String hint;
+  final IconData icon;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context);
+    final c = t.colorScheme;
+    final fg = primary ? c.onError : c.onSurface;
+    final sub = primary
+        ? c.onError.withValues(alpha: 0.85)
+        : c.onSurfaceVariant;
+    return Material(
+      color: primary ? c.error : c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: primary
+            ? BorderSide.none
+            : BorderSide(color: c.error.withValues(alpha: 0.5)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      elevation: primary ? 2 : 0,
+      child: InkWell(
+        onTap: () async {
+          final messenger = ScaffoldMessenger.of(context);
+          final opened = await ref
+              .read(dialProvider)(number)
+              .catchError((_) => false);
+          if (!opened) {
+            messenger.showSnackBar(
+              SnackBar(content: Text('Please dial $number from your phone.')),
+            );
+          }
+        },
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: primary ? 18 : 14,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: primary ? 46 : 40,
+                height: primary ? 46 : 40,
+                decoration: BoxDecoration(
+                  color: primary
+                      ? c.onError.withValues(alpha: 0.18)
+                      : c.errorContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  icon,
+                  size: primary ? 24 : 20,
+                  color: primary ? c.onError : c.error,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: (primary
+                              ? t.textTheme.titleMedium
+                              : t.textTheme.titleSmall)
+                          ?.copyWith(fontWeight: FontWeight.w700, color: fg),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      hint,
+                      style: t.textTheme.bodySmall?.copyWith(color: sub),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.call, color: primary ? c.onError : c.error),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -104,22 +235,28 @@ class _NoContacts extends StatelessWidget {
     final t = Theme.of(context);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        border: Border.all(color: t.colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(14),
+        color: t.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Icon(
+            Icons.group_add_outlined,
+            size: 30,
+            color: t.colorScheme.primary,
+          ),
+          const SizedBox(height: 8),
           Text(
             'Add the people you would want to reach fast, like family, a neighbour or your doctor. They will show up here with a call button.',
+            textAlign: TextAlign.center,
             style: t.textTheme.bodyMedium?.copyWith(
               color: t.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
+          const SizedBox(height: 12),
+          FilledButton.tonalIcon(
             onPressed: onAdd,
             icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
             label: const Text('Add a contact'),
