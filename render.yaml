@@ -1,0 +1,190 @@
+# Render Blueprint for the seven backend services. See infra/RENDER.md for the steps.
+# A DEMO deployment: free instances sleep when idle, and billing uses the pretend payment gateway.
+# The addresses below assume Render gives each service <name>.onrender.com. If it adds a suffix, correct them.
+services:
+  - type: web
+    name: healthhub-identity-7k2q
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./services/identity/Dockerfile
+    dockerContext: .
+    healthCheckPath: /readyz
+    envVars:
+      - key: PORT
+        value: "3002"
+      - key: MONGO_DB
+        value: "careconnect_identity"
+      - key: JWT_ISSUER
+        value: "https://healthhub-identity-7k2q.onrender.com"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: EVENT_BUS
+        value: "mongo"
+      - key: SCHEDULING_URL
+        value: "https://healthhub-scheduling-7k2q.onrender.com"
+      - key: BILLING_URL
+        value: "https://healthhub-billing-7k2q.onrender.com"
+      - key: MONGO_URL
+        sync: false
+      - key: IDENTITY_PRIVATE_KEY_PEM
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+
+  - type: web
+    name: healthhub-scheduling-7k2q
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./services/scheduling/Dockerfile
+    dockerContext: .
+    healthCheckPath: /readyz
+    envVars:
+      - key: PORT
+        value: "3001"
+      - key: MONGO_DB
+        value: "careconnect_scheduling"
+      - key: JWT_ISSUER
+        value: "https://healthhub-identity-7k2q.onrender.com"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: JWKS_URL
+        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+      - key: EVENT_BUS
+        value: "mongo"
+      - key: MONGO_URL
+        sync: false
+
+  - type: web
+    name: healthhub-billing-7k2q
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./services/billing/Dockerfile
+    dockerContext: .
+    healthCheckPath: /readyz
+    # Pretend payments need development mode. For real payments remove NODE_ENV and PAYMENTS_SANDBOX and add the Razorpay keys.
+    envVars:
+      - key: PORT
+        value: "3003"
+      - key: MONGO_DB
+        value: "careconnect_billing"
+      - key: JWT_ISSUER
+        value: "https://healthhub-identity-7k2q.onrender.com"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: JWKS_URL
+        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+      - key: EVENT_BUS
+        value: "mongo"
+      - key: NODE_ENV
+        value: "development"
+      - key: PAYMENTS_SANDBOX
+        value: "1"
+      - key: LOG_FORMAT
+        value: "json"
+      - key: MONGO_URL
+        sync: false
+
+  - type: web
+    name: healthhub-assistant-7k2q
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./services/assistant/Dockerfile
+    dockerContext: .
+    healthCheckPath: /readyz
+    envVars:
+      - key: PORT
+        value: "3004"
+      - key: MONGO_DB
+        value: "careconnect_assistant"
+      - key: JWT_ISSUER
+        value: "https://healthhub-identity-7k2q.onrender.com"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: JWKS_URL
+        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+      - key: EVENT_BUS
+        value: "mongo"
+      - key: MONGO_URL
+        sync: false
+
+  - type: web
+    name: healthhub-diagnostics-7k2q
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./services/diagnostics/Dockerfile
+    dockerContext: .
+    healthCheckPath: /readyz
+    envVars:
+      - key: PORT
+        value: "3005"
+      - key: MONGO_DB
+        value: "careconnect_diagnostics"
+      - key: JWT_ISSUER
+        value: "https://healthhub-identity-7k2q.onrender.com"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: JWKS_URL
+        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+      - key: EVENT_BUS
+        value: "mongo"
+      - key: LAB_ENABLED
+        value: "1"
+      - key: LAB_CENTRE_NAME
+        value: "Health Hub Lab"
+      - key: LAB_CENTRE_ADDRESS
+        value: "Demo centre. No real visits."
+      - key: MONGO_URL
+        sync: false
+
+  - type: web
+    name: healthhub-content-7k2q
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./services/content/Dockerfile
+    dockerContext: .
+    healthCheckPath: /readyz
+    envVars:
+      - key: PORT
+        value: "3006"
+      - key: MONGO_DB
+        value: "careconnect_content"
+      - key: JWT_ISSUER
+        value: "https://healthhub-identity-7k2q.onrender.com"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: JWKS_URL
+        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+      - key: MONGO_URL
+        sync: false
+
+  - type: web
+    name: healthhub-prescriptions-7k2q
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./services/prescriptions/Dockerfile
+    dockerContext: .
+    healthCheckPath: /readyz
+    envVars:
+      - key: PORT
+        value: "3007"
+      - key: MONGO_DB
+        value: "careconnect_prescriptions"
+      - key: JWT_ISSUER
+        value: "https://healthhub-identity-7k2q.onrender.com"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: JWKS_URL
+        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+      - key: EVENT_BUS
+        value: "mongo"
+      - key: MONGO_URL
+        sync: false
