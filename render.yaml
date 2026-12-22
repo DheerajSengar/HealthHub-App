@@ -16,15 +16,15 @@ services:
       - key: MONGO_DB
         value: "careconnect_identity"
       - key: JWT_ISSUER
-        value: "https://healthhub-identity-7k2q.onrender.com"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com"
       - key: TRUST_PROXY
         value: "1"
       - key: EVENT_BUS
         value: "mongo"
       - key: SCHEDULING_URL
-        value: "https://healthhub-scheduling-7k2q.onrender.com"
+        value: "https://healthhub-scheduling-7k2q-jgr6.onrender.com"
       - key: BILLING_URL
-        value: "https://healthhub-billing-7k2q.onrender.com"
+        value: "https://healthhub-billing-7k2q-jgr6.onrender.com"
       - key: MONGO_URL
         sync: false
       - key: IDENTITY_PRIVATE_KEY_PEM
@@ -48,11 +48,11 @@ services:
       - key: MONGO_DB
         value: "careconnect_scheduling"
       - key: JWT_ISSUER
-        value: "https://healthhub-identity-7k2q.onrender.com"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com"
       - key: TRUST_PROXY
         value: "1"
       - key: JWKS_URL
-        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com/.well-known/jwks.json"
       - key: EVENT_BUS
         value: "mongo"
       - key: MONGO_URL
@@ -73,11 +73,11 @@ services:
       - key: MONGO_DB
         value: "careconnect_billing"
       - key: JWT_ISSUER
-        value: "https://healthhub-identity-7k2q.onrender.com"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com"
       - key: TRUST_PROXY
         value: "1"
       - key: JWKS_URL
-        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com/.well-known/jwks.json"
       - key: EVENT_BUS
         value: "mongo"
       - key: NODE_ENV
@@ -103,11 +103,11 @@ services:
       - key: MONGO_DB
         value: "careconnect_assistant"
       - key: JWT_ISSUER
-        value: "https://healthhub-identity-7k2q.onrender.com"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com"
       - key: TRUST_PROXY
         value: "1"
       - key: JWKS_URL
-        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com/.well-known/jwks.json"
       - key: EVENT_BUS
         value: "mongo"
       - key: MONGO_URL
@@ -127,11 +127,11 @@ services:
       - key: MONGO_DB
         value: "careconnect_diagnostics"
       - key: JWT_ISSUER
-        value: "https://healthhub-identity-7k2q.onrender.com"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com"
       - key: TRUST_PROXY
         value: "1"
       - key: JWKS_URL
-        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com/.well-known/jwks.json"
       - key: EVENT_BUS
         value: "mongo"
       - key: LAB_ENABLED
@@ -157,11 +157,11 @@ services:
       - key: MONGO_DB
         value: "careconnect_content"
       - key: JWT_ISSUER
-        value: "https://healthhub-identity-7k2q.onrender.com"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com"
       - key: TRUST_PROXY
         value: "1"
       - key: JWKS_URL
-        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com/.well-known/jwks.json"
       - key: MONGO_URL
         sync: false
 
@@ -179,11 +179,11 @@ services:
       - key: MONGO_DB
         value: "careconnect_prescriptions"
       - key: JWT_ISSUER
-        value: "https://healthhub-identity-7k2q.onrender.com"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com"
       - key: TRUST_PROXY
         value: "1"
       - key: JWKS_URL
-        value: "https://healthhub-identity-7k2q.onrender.com/.well-known/jwks.json"
+        value: "https://healthhub-identity-7k2q-jgr6.onrender.com/.well-known/jwks.json"
       - key: EVENT_BUS
         value: "mongo"
       - key: MONGO_URL
