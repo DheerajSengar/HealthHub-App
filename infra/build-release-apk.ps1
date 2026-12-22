@@ -1,7 +1,7 @@
 # Builds healthhub.apk pointed at the hosted backend. Run from anywhere:
 #   powershell -ExecutionPolicy Bypass -File infra\build-release-apk.ps1
 # Change -Suffix if the Render service names change.
-param([string]$Suffix = '7k2q')
+param([string]$Suffix = '7k2q-jgr6')
 
 $defines = @{
   IDENTITY_URL = 'identity'; SCHEDULING_URL = 'scheduling'; BILLING_URL = 'billing'; ASSISTANT_URL = 'assistant'

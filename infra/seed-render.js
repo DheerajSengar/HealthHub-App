@@ -11,8 +11,8 @@ const secrets = Object.fromEntries(
     .filter((l) => l && !l.startsWith('#'))
     .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
 );
-const IDENTITY = process.env.IDENTITY_URL ?? 'https://healthhub-identity-7k2q.onrender.com';
-const SCHEDULING = process.env.SCHEDULING_URL ?? 'https://healthhub-scheduling-7k2q.onrender.com';
+const IDENTITY = process.env.IDENTITY_URL ?? 'https://healthhub-identity-7k2q-jgr6.onrender.com';
+const SCHEDULING = process.env.SCHEDULING_URL ?? 'https://healthhub-scheduling-7k2q-jgr6.onrender.com';
 
 const DOCTORS = [
   { email: 'dr.rao@healthhub.demo', name: 'Dr. Asha Rao', specialty: 'General Medicine', feeMinor: 50000 },
