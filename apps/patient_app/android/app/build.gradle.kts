@@ -58,3 +58,14 @@ dependencies {
 flutter {
     source = "../.."
 }
+
+// Also leaves a copy named healthhub.apk next to Flutter's app-<type>.apk. The original name stays because `flutter run` looks for it.
+listOf("debug", "release").forEach { type ->
+    val name = type.replaceFirstChar { it.uppercase() }
+    val copyApk = tasks.register<Copy>("copyHealthHub${name}Apk") {
+        from(layout.buildDirectory.file("outputs/apk/$type/app-$type.apk"))
+        into(layout.buildDirectory.dir("outputs/flutter-apk"))
+        rename { "healthhub.apk" }
+    }
+    tasks.matching { it.name == "assemble$name" }.configureEach { finalizedBy(copyApk) }
+}

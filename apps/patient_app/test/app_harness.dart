@@ -52,7 +52,7 @@ class Harness {
   late final FakeBillingRepository billing;
 
   Future<void> pump(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(800, 2200);
+    tester.view.physicalSize = const Size(800, 3200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);

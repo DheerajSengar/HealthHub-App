@@ -1,8 +1,9 @@
-﻿import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/format.dart';
 import 'package:patient_app/features/content/slide_carousel.dart';
+import 'package:patient_app/features/home/home_concerns.dart';
 import 'package:patient_app/features/home/home_labs.dart';
 import 'package:patient_app/features/home/home_search.dart';
 import 'package:patient_app/features/labs/lab_journey.dart';
@@ -11,7 +12,6 @@ import 'package:patient_app/features/reminders/reminders.dart';
 import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/health/health_page.dart' show FlagChip;
 import 'package:patient_app/features/profile/address_picker.dart' show LocationChip;
-import 'package:patient_app/features/profile/profile_photo.dart' show ProfileAvatar, profilePhotoProvider;
 import 'package:patient_app/app/theme.dart';
 import 'package:patient_app/shared/theme_toggle.dart';
 import 'package:patient_app/features/scheduling/appointments_page.dart' show AppointmentStatusChip;
@@ -68,9 +68,12 @@ class HomePage extends ConsumerWidget {
                   SizedBox(height: 24),
                   LabShelf(),
                   SizedBox(height: 24),
+                  HomeConcerns(),
                   _SectionTitle('Your health at a glance', action: 'See all', route: '/health'),
                   SizedBox(height: 8),
                   _HealthGlance(),
+                  SizedBox(height: 12),
+                  _ReportLink(),
                   SizedBox(height: 24),
                   _SectionTitle('How a lab test works', action: 'Lab tests', route: '/labs', push: true),
                   SizedBox(height: 8),
@@ -79,6 +82,8 @@ class HomePage extends ConsumerWidget {
                   _SectionTitle('Book a doctor', action: 'See all', route: '/doctors', push: true),
                   SizedBox(height: 8),
                   _DoctorStrip(),
+                  SizedBox(height: 24),
+                  _RecentDoctors(),
                 ],
               ),
             ),
@@ -89,7 +94,7 @@ class HomePage extends ConsumerWidget {
   }
 }
 
-/// Two tidy rows on a 16-pixel edge: (photo, greeting, icons) and (location, wallet), then the search bar. The icon buttons are
+/// Two tidy rows on a 16-pixel edge: (greeting, icons) and (location, wallet), then the search bar. The icon buttons are
 /// 48 wide with the glyph centred, so the row's right padding is 8 and the other widgets add 8 more to match the left edge.
 class _Header extends ConsumerWidget {
   const _Header({required this.name});
@@ -99,7 +104,6 @@ class _Header extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final photo = ref.watch(profilePhotoProvider).value;
     return Container(
       decoration: BoxDecoration(
         gradient: c.headerGradient,
@@ -113,27 +117,6 @@ class _Header extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(children: [
-                Semantics(
-                  button: true,
-                  label: 'Open your profile',
-                  child: InkWell(
-                    key: const Key('home-avatar'),
-                    customBorder: const CircleBorder(),
-                    onTap: () => context.go('/profile'),
-                    child: Container(
-                      padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.onHeader.withValues(alpha: 0.7), width: 1.5)),
-                      child: ProfileAvatar(
-                        name: name == 'there' ? '' : name,
-                        photo: photo,
-                        radius: 20,
-                        background: c.onHeader.withValues(alpha: 0.2),
-                        foreground: c.onHeader,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
                 Expanded(
                   child: Text('Hello, $name',
                       maxLines: 1,
@@ -144,7 +127,7 @@ class _Header extends ConsumerWidget {
                 ThemeToggleButton(color: c.onHeader),
                 NotificationBell(color: c.onHeader),
               ]),
-              const SizedBox(height: 6),
+              const SizedBox(height: 10),
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: Row(children: [
@@ -350,29 +333,81 @@ class _ActionTile extends StatelessWidget {
   }
 }
 
-class _HealthGlance extends StatelessWidget {
+/// The four vitals as two swipeable pages of two, with dots showing which page is up. A scroll view rather than a PageView,
+/// so the row takes the height its tiles need at any text size.
+class _HealthGlance extends StatefulWidget {
   const _HealthGlance();
 
   @override
-  Widget build(BuildContext context) => const Column(
+  State<_HealthGlance> createState() => _HealthGlanceState();
+}
+
+class _HealthGlanceState extends State<_HealthGlance> {
+  static const _pages = [
+    [_VitalTile(kind: VitalKind.sugar, icon: Icons.water_drop_outlined), _VitalTile(kind: VitalKind.bloodPressure, icon: Icons.favorite_border)],
+    [_VitalTile(kind: VitalKind.weight, icon: Icons.monitor_weight_outlined), _VitalTile(kind: VitalKind.heartRate, icon: Icons.monitor_heart_outlined)],
+  ];
+
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, box) => Column(
         children: [
-          IntrinsicHeight(
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Expanded(child: _VitalTile(kind: VitalKind.sugar, icon: Icons.water_drop_outlined)),
-              SizedBox(width: 12),
-              Expanded(child: _VitalTile(kind: VitalKind.bloodPressure, icon: Icons.favorite_border)),
-            ]),
+          SingleChildScrollView(
+            key: const Key('home-health-slider'),
+            controller: _scroll,
+            scrollDirection: Axis.horizontal,
+            physics: const PageScrollPhysics(),
+            child: IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final pair in _pages)
+                  SizedBox(
+                    width: box.maxWidth,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Expanded(child: pair[0]),
+                        const SizedBox(width: 12),
+                        Expanded(child: pair[1]),
+                      ]),
+                    ),
+                  ),
+              ]),
+            ),
           ),
-          SizedBox(height: 12),
-          IntrinsicHeight(
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Expanded(child: _VitalTile(kind: VitalKind.weight, icon: Icons.monitor_weight_outlined)),
-              SizedBox(width: 12),
-              Expanded(child: _VitalTile(kind: VitalKind.heartRate, icon: Icons.monitor_heart_outlined)),
-            ]),
+          const SizedBox(height: 10),
+          ListenableBuilder(
+            listenable: _scroll,
+            builder: (context, _) {
+              final page = _scroll.hasClients && box.maxWidth > 0 ? (_scroll.offset / box.maxWidth).round() : 0;
+              return Semantics(
+                label: 'Page ${page + 1} of ${_pages.length}',
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  for (var i = 0; i < _pages.length; i++)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      height: 7,
+                      width: i == page ? 22 : 7,
+                      decoration: BoxDecoration(color: i == page ? c.primary : c.outlineVariant, borderRadius: BorderRadius.circular(4)),
+                    ),
+                ]),
+              );
+            },
           ),
         ],
-      );
+      ),
+    );
+  }
 }
 
 class _VitalTile extends ConsumerWidget {
@@ -410,6 +445,66 @@ class _VitalTile extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+class _ReportLink extends StatelessWidget {
+  const _ReportLink();
+
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          leading: const Icon(Icons.insights_outlined),
+          title: const Text('Monthly health report'),
+          subtitle: const Text('Trends, where to work and a diet plan'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => context.push('/health/report'),
+        ),
+      );
+}
+
+/// The last few doctors this person has actually seen (finished or ongoing visits), newest first; tap to book again.
+class _RecentDoctors extends ConsumerWidget {
+  const _RecentDoctors();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context);
+    final async = ref.watch(appointmentsProvider);
+    final visits = [
+      for (final a in async.value ?? const <Appointment>[])
+        if (a.status == AppointmentStatus.completed || a.status == AppointmentStatus.inConsult) a,
+    ]..sort((a, b) => b.startAt.compareTo(a.startAt));
+    final seen = <String>{};
+    final recent = visits.where((a) => seen.add(a.doctorId)).take(5).toList();
+    // The upcoming-visit card above already reports loading and errors for the same data.
+    if (!async.hasValue) return const SizedBox.shrink();
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Recently visited doctors', style: t.textTheme.titleMedium),
+      const SizedBox(height: 8),
+      if (recent.isEmpty)
+        const Text('Doctors you have visited will appear here.')
+      else
+        for (final a in recent)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              key: Key('recent-doctor-${a.doctorId}'),
+              leading: CircleAvatar(
+                backgroundColor: t.colorScheme.primaryContainer,
+                child: Icon(Icons.person_outline, color: t.colorScheme.onPrimaryContainer),
+              ),
+              title: Text(a.doctorName),
+              subtitle: Text([if (a.specialty.isNotEmpty) a.specialty, 'Visited ${formatDayLong(a.startAt)}'].join(' · ')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/book/${a.doctorId}'),
+            ),
+          ),
+    ]);
   }
 }
 

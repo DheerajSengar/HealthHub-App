@@ -190,7 +190,7 @@ class WalletChip extends ConsumerWidget {
   }
 }
 
-/// The lab cart in the Home header: shown only when something is in it, with the count.
+/// The lab cart in the Home header: always there, with a count once something is in it.
 class LabCartButton extends ConsumerWidget {
   const LabCartButton({super.key, required this.color});
   final Color color;
@@ -198,12 +198,11 @@ class LabCartButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final n = ref.watch(labCartProvider).length;
-    if (n == 0) return const SizedBox.shrink();
     return IconButton(
       key: const Key('home-lab-cart'),
-      tooltip: 'Lab cart, $n ${n == 1 ? 'item' : 'items'}',
+      tooltip: n == 0 ? 'Lab cart, empty' : 'Lab cart, $n ${n == 1 ? 'item' : 'items'}',
       onPressed: () => context.push('/labs/checkout'),
-      icon: Badge(label: Text('$n'), child: Icon(Icons.shopping_cart_outlined, color: color)),
+      icon: Badge(isLabelVisible: n > 0, label: Text('$n'), child: Icon(Icons.shopping_cart_outlined, color: color)),
     );
   }
 }

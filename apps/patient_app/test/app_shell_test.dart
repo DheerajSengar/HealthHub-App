@@ -31,7 +31,7 @@ class Shell {
   FakeSchedulingRepository scheduling = FakeSchedulingRepository();
 
   Future<void> pump(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(800, 2000);
+    tester.view.physicalSize = const Size(800, 3200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -154,6 +154,11 @@ void main() {
       expect(find.text('64 bpm'), findsOneWidget, reason: 'latest reading appears on the Home tile');
       expect(find.text('Add a reading'), findsNWidgets(3), reason: 'the other three kinds have none yet');
 
+      // Heart rate is on the second page of the health row.
+      await tester.ensureVisible(find.byKey(const Key('home-health-slider')));
+      await tester.pumpAndSettle();
+      await tester.fling(find.byKey(const Key('home-health-slider')), const Offset(-400, 0), 1000);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Heart rate'));
       await tester.pumpAndSettle();
       expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, VitalKind.heartRate.index);

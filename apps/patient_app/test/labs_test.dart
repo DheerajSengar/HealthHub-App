@@ -229,11 +229,16 @@ void main() {
       expect(p['birthYear'], 1966);
     });
 
-    testWidgets('a full window cannot be chosen', (tester) async {
-      await toCheckout(tester, harness());
-      final full = find.byWidgetPredicate((w) => w is ChoiceChip && ((w.label as Text).data ?? '').endsWith('· full'));
-      expect(full, findsOneWidget);
-      expect(tester.widget<ChoiceChip>(full).onSelected, isNull);
+    testWidgets('at most three times are offered, and full ones are left out', (tester) async {
+      final h = harness();
+      final first = h.labs.slotList.first.startAt;
+      h.labs.slotList.addAll([
+        for (var i = 3; i < 6; i++) LabSlot(startAt: first.add(Duration(minutes: 30 * i)), endAt: first.add(Duration(minutes: 30 * (i + 1))), left: 2),
+      ]);
+      await toCheckout(tester, h);
+      final times = find.byWidgetPredicate((w) => w is ChoiceChip && w.label is Text && ((w.label as Text).data ?? '').contains('–'));
+      expect(times, findsNWidgets(3));
+      expect(find.textContaining('full'), findsNothing);
     });
 
     testWidgets('a failed booking shows the reason and a retry sends the SAME order id, so it cannot book twice', (tester) async {

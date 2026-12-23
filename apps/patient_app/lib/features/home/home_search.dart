@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/core/format.dart';
+import 'package:patient_app/core/voice.dart';
 import 'package:patient_app/features/home/recent_searches.dart';
 import 'package:patient_app/features/scheduling/scheduling_models.dart';
 import 'package:patient_app/providers.dart';
@@ -87,6 +89,21 @@ class _HomeSearchState extends ConsumerState<HomeSearch> {
     context.push(q.isEmpty ? '/doctors' : '/doctors?q=${Uri.encodeQueryComponent(q)}');
   }
 
+  /// Puts the spoken words in the box, so the suggestions show and the person can check them before going on.
+  Future<void> _speak() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final words = (await ref.read(voiceInputProvider)())?.trim() ?? '';
+      if (!mounted || words.isEmpty) return;
+      _text.value = TextEditingValue(text: words, selection: TextSelection.collapsed(offset: words.length));
+      _focus.requestFocus();
+    } on PlatformException {
+      messenger.showSnackBar(const SnackBar(content: Text("Voice search isn't available on this phone.")));
+    } on MissingPluginException {
+      messenger.showSnackBar(const SnackBar(content: Text("Voice search isn't available on this device.")));
+    }
+  }
+
   void _openDoctor(Doctor d) {
     ref.read(recentSearchesProvider.notifier).add(d.displayName);
     _focus.unfocus();
@@ -115,11 +132,13 @@ class _HomeSearchState extends ConsumerState<HomeSearch> {
             onSubmitted: _openAll,
             autocorrect: false,
             decoration: InputDecoration(
-              hintText: "Search a doctor or speciality, e.g. 'Cardiology'",
+              hintText: 'Doctor or speciality',
               prefixIcon: const Icon(Icons.search),
-              suffixIcon: _text.text.isEmpty
-                  ? null
-                  : IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close_rounded), onPressed: _text.clear),
+              suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (_text.text.isNotEmpty) IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close_rounded), onPressed: _text.clear),
+                IconButton(key: const Key('home-voice'), tooltip: 'Search by voice', icon: Icon(Icons.mic_none_rounded, color: c.primary), onPressed: _speak),
+                const SizedBox(width: 4),
+              ]),
               filled: true,
               fillColor: c.surface,
               border: border(),

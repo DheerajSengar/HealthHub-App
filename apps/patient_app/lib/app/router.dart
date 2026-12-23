@@ -15,6 +15,7 @@ import 'package:patient_app/features/emergency/emergency_sheet.dart';
 import 'package:patient_app/features/health/health_models.dart';
 import 'package:patient_app/features/onboarding/onboarding.dart';
 import 'package:patient_app/features/health/health_page.dart';
+import 'package:patient_app/features/health/health_report_page.dart';
 import 'package:patient_app/features/labs/lab_checkout_page.dart';
 import 'package:patient_app/features/labs/lab_desk_page.dart';
 import 'package:patient_app/features/labs/lab_orders_page.dart';
@@ -41,7 +42,9 @@ import 'package:patient_app/features/scheduling/doctors_page.dart';
 import 'package:patient_app/providers.dart';
 
 /// Pure function so the auth guard can be unit-tested without building any widgets.
-String? authRedirect(AuthStatus status, String location, {bool onboarded = true}) {
+String? authRedirect(AuthStatus status, String location, {bool onboarded = true, bool introDone = true}) {
+  // The splash screen stays until the logo has finished drawing, however quickly sign-in is known.
+  if (!introDone) return location == '/splash' ? null : '/splash';
   // First launch: the welcome pages come before sign-in. Once seen (or skipped) they never come back.
   if (status == AuthStatus.unauthenticated && !onboarded) return location == '/welcome' ? null : '/welcome';
   if (location == '/welcome') return status == AuthStatus.unknown ? '/splash' : (status == AuthStatus.authenticated ? '/home' : '/login');
@@ -62,12 +65,14 @@ final routerProvider = Provider<GoRouter>((ref) {
   // rename in Edit profile) made go_router re-apply the old location and push the page they had just closed.
   ref.listen(authProvider.select((s) => s.status), (_, _) => refresh.value++);
   ref.listen(onboardedProvider, (_, _) => refresh.value++);
+  ref.listen(splashDoneProvider, (_, _) => refresh.value++);
   ref.onDispose(refresh.dispose);
 
   final router = GoRouter(
     initialLocation: '/splash',
     refreshListenable: refresh,
-    redirect: (context, state) => authRedirect(ref.read(authProvider).status, state.matchedLocation, onboarded: ref.read(onboardedProvider)),
+    redirect: (context, state) => authRedirect(ref.read(authProvider).status, state.matchedLocation,
+        onboarded: ref.read(onboardedProvider), introDone: ref.read(splashDoneProvider)),
     routes: [
       GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/welcome', builder: (_, _) => const WelcomePage()),
@@ -97,9 +102,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/profile/settings/delete', builder: (_, _) => const DeleteAccountPage()),
       GoRoute(path: '/profile/settings/privacy', builder: (_, _) => const PrivacyPage()),
       GoRoute(path: '/profile/settings/about', builder: (_, _) => const AboutPage()),
+      GoRoute(path: '/health/report', builder: (_, _) => const HealthReportPage()),
       GoRoute(path: '/assistant', builder: (_, _) => const AssistantPage()),
       GoRoute(path: '/scan', builder: (_, _) => const ScanPage()),
-      GoRoute(path: '/labs', builder: (_, s) => LabsPage(initialCategory: s.uri.queryParameters['category'])),
+      GoRoute(path: '/labs', builder: (_, s) => LabsPage(initialCategory: s.uri.queryParameters['category'], initialIds: s.uri.queryParameters['ids']?.split(',').toSet())),
       GoRoute(path: '/labs/checkout', builder: (_, _) => const LabCheckoutPage()),
       GoRoute(path: '/labs/orders', builder: (_, _) => const LabOrdersPage()),
       GoRoute(path: '/labs/orders/:id', builder: (_, s) => LabOrderPage(orderId: s.pathParameters['id']!)),

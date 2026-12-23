@@ -64,7 +64,10 @@ String? addToLabCart(WidgetRef ref, LabItem item, List<LabItem> catalog) {
 }
 
 class LabsPage extends ConsumerStatefulWidget {
-  const LabsPage({super.key, this.initialCategory});
+  const LabsPage({super.key, this.initialCategory, this.initialIds});
+
+  /// Opened from a concern card: show only these tests until "All" or a category is chosen.
+  final Set<String>? initialIds;
 
   /// Opened from a Home tile: start with that category chosen (ignored if the catalogue has no such category).
   final String? initialCategory;
@@ -76,12 +79,14 @@ class LabsPage extends ConsumerStatefulWidget {
 class _LabsPageState extends ConsumerState<LabsPage> {
   String _query = '';
   late String? _category = widget.initialCategory;
+  late Set<String>? _ids = widget.initialIds;
 
   List<LabItem> _visible(List<LabItem> all) {
     final q = _query.trim().toLowerCase();
     return [
       for (final i in all)
-        if ((_category == null || i.category == _category) && (q.isEmpty || '${i.name} ${i.about} ${i.category}'.toLowerCase().contains(q))) i,
+        if ((_ids == null || _ids!.contains(i.id)) &&
+            (_category == null || i.category == _category) && (q.isEmpty || '${i.name} ${i.about} ${i.category}'.toLowerCase().contains(q))) i,
     ];
   }
 
@@ -146,12 +151,18 @@ class _LabsPageState extends ConsumerState<LabsPage> {
                     child: ListView(scrollDirection: Axis.horizontal, children: [
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(label: const Text('All'), selected: _category == null, onSelected: (_) => setState(() => _category = null)),
+                        child: ChoiceChip(label: const Text('All'), selected: _category == null && _ids == null, onSelected: (_) => setState(() {
+                          _category = null;
+                          _ids = null;
+                        })),
                       ),
                       for (final cat in categories)
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(label: Text(cat), selected: _category == cat, onSelected: (_) => setState(() => _category = _category == cat ? null : cat)),
+                          child: ChoiceChip(label: Text(cat), selected: _category == cat, onSelected: (_) => setState(() {
+                            _category = _category == cat ? null : cat;
+                            _ids = null;
+                          })),
                         ),
                     ]),
                   ),

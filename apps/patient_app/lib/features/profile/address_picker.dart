@@ -38,18 +38,24 @@ class LocationChip extends ConsumerWidget {
       button: true,
       label: 'Change location, $label',
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         onTap: () => showAddressPicker(context),
         child: ExcludeSemantics(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
+          // Same outline, padding, icon size and text style as the wallet chip it shares a row with.
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(border: Border.all(color: color.withValues(alpha: 0.6)), borderRadius: BorderRadius.circular(16)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.location_on, size: 18, color: color),
+              Icon(Icons.location_on_outlined, size: 16, color: color),
               const SizedBox(width: 4),
               Flexible(
-                child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: color, fontWeight: FontWeight.w700)),
               ),
-              Icon(Icons.keyboard_arrow_down, size: 18, color: color),
+              const SizedBox(width: 2),
+              Icon(Icons.keyboard_arrow_down, size: 16, color: color),
             ]),
           ),
         ),

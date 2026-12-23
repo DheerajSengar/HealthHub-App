@@ -36,17 +36,7 @@ void main() {
       expect(find.byType(Image), findsOneWidget, reason: 'the Profile header shows it');
 
       await openTab(tester, 'Home');
-      expect(find.byKey(const Key('home-avatar')), findsOneWidget);
-      expect(find.descendant(of: find.byKey(const Key('home-avatar')), matching: find.byType(Image)), findsOneWidget);
-    });
-
-    testWidgets('the Home picture opens Profile', (tester) async {
-      final h = Harness();
-      await h.pump(tester);
-      await openTab(tester, 'Home');
-      await tester.tap(find.byKey(const Key('home-avatar')));
-      await tester.pumpAndSettle();
-      expect(find.text('Your information'), findsOneWidget);
+      expect(find.byKey(const Key('home-avatar')), findsNothing, reason: 'the Home header no longer carries the picture');
     });
 
     testWidgets('a photo that cannot be read is explained and nothing changes', (tester) async {

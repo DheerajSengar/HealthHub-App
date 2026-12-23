@@ -1,15 +1,18 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/app/splash_screen.dart';
 import 'package:patient_app/shared/brand_logo.dart';
 
-Widget _app(Widget child, {bool still = false, Brightness brightness = Brightness.light}) => MaterialApp(
-      theme: ThemeData(brightness: brightness),
-      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: still), child: child!),
-      home: child,
+Widget _app(Widget child, {bool still = false, Brightness brightness = Brightness.light}) => ProviderScope(
+      child: MaterialApp(
+        theme: ThemeData(brightness: brightness),
+        builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: still), child: child!),
+        home: child,
+      ),
     );
 
 /// The logo painted at the size of the original picture (234 x 212), so a pixel can be checked against the picture.
@@ -82,6 +85,17 @@ void main() {
   });
 
   group('the loading screen', () {
+    testWidgets('the app is not let past the splash until the logo has finished and rested', (tester) async {
+      await tester.pumpWidget(_app(const SplashScreen()));
+      final container = ProviderScope.containerOf(tester.element(find.byType(SplashScreen)));
+      await tester.pump(AnimatedBrandLogo.introDuration - const Duration(milliseconds: 100));
+      expect(container.read(splashDoneProvider), isFalse);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(container.read(splashDoneProvider), isFalse, reason: 'the finished logo is still resting');
+      await tester.pump(SplashScreen.rest);
+      expect(container.read(splashDoneProvider), isTrue);
+    });
+
     testWidgets('the logo draws itself, the name arrives with it, then the heartbeat keeps going', (tester) async {
       await tester.pumpWidget(_app(const SplashScreen()));
       expect(find.byType(AnimatedBrandLogo), findsOneWidget);

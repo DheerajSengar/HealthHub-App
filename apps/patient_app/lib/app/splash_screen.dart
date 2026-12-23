@@ -1,10 +1,41 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:patient_app/shared/brand_logo.dart';
 
-/// Shown while the app starts and checks whether the person is already signed in. The logo draws itself and then keeps a
-/// heartbeat going until the next screen is ready (usually well under a second after it has been drawn).
-class SplashScreen extends StatelessWidget {
+/// True once the splash logo has been seen in full. The router stays on the splash screen until then.
+class SplashDone extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void finish() => state = true;
+}
+
+final splashDoneProvider = NotifierProvider<SplashDone, bool>(SplashDone.new);
+
+/// Shown while the app starts and checks whether the person is already signed in. The logo always draws itself to the end,
+/// rests for a moment, and then keeps a heartbeat going if the next screen is not ready yet.
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
+
+  /// How long the finished logo and name stay on screen before moving on.
+  static const rest = Duration(milliseconds: 600);
+
+  @override
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends ConsumerState<SplashScreen> {
+  Timer? _rest;
+
+  void _introDone() => _rest = Timer(SplashScreen.rest, () => ref.read(splashDoneProvider.notifier).finish());
+
+  @override
+  void dispose() {
+    _rest?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -18,7 +49,7 @@ class SplashScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const AnimatedBrandLogo(height: 168),
+            AnimatedBrandLogo(height: 168, onIntroDone: _introDone),
             const SizedBox(height: 22),
             TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: 1),

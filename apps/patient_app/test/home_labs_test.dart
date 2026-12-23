@@ -25,7 +25,8 @@ void main() {
 
     testWidgets('Add puts the package in the lab cart, the card changes and the header shows the count', (tester) async {
       await Harness().pump(tester);
-      expect(find.byKey(const Key('home-lab-cart')), findsNothing, reason: 'nothing in the cart yet');
+      expect(find.byKey(const Key('home-lab-cart')), findsOneWidget, reason: 'the cart is always in the header');
+      expect(find.byTooltip('Lab cart, empty'), findsOneWidget);
       await _scrollTo(tester, find.byKey(const Key('pkg-add-pkg-basic')));
       await tester.tap(find.byKey(const Key('pkg-add-pkg-basic')));
       await tester.pumpAndSettle();

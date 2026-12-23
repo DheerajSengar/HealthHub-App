@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,6 +30,24 @@ class _LabCheckoutPageState extends ConsumerState<LabCheckoutPage> {
 
   /// Chosen once and sent again on every retry, so a lost reply never books twice.
   String _orderId = const Uuid().v4();
+
+  /// How many visit times are offered for a day: the next ones that still have room.
+  static const _offered = 3;
+
+  /// Times pass and fill up while the screen is open, so the list is fetched again every minute.
+  late final Timer _refresh;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh = Timer.periodic(const Duration(minutes: 1), (_) => ref.invalidate(labSlotsProvider));
+  }
+
+  @override
+  void dispose() {
+    _refresh.cancel();
+    super.dispose();
+  }
 
   Future<void> _book(List<LabItem> items, Map<String, dynamic> patient) async {
     setState(() {
@@ -83,7 +103,9 @@ class _LabCheckoutPageState extends ConsumerState<LabCheckoutPage> {
             ? null
             : {'name': profile.name, 'relation': 'self', if (profile.gender != null) 'gender': profile.gender!.code, if (profile.birthYear != null) 'birthYear': profile.birthYear};
 
-    final ready = items.isNotEmpty && patient != null && _slot != null && !_busy;
+    // A time that has since passed or filled up is no longer chosen.
+    final stillOpen = slots.asData?.value.any((s) => s.startAt == _slot && !s.isFull) ?? false;
+    final ready = items.isNotEmpty && patient != null && stillOpen && !_busy;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Book a lab visit')),
@@ -121,6 +143,7 @@ class _LabCheckoutPageState extends ConsumerState<LabCheckoutPage> {
                   error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(labSlotsProvider)),
                   data: (all) => _SlotPicker(
                     slots: all,
+                    limit: _offered,
                     day: _day,
                     selected: _slot,
                     onDay: (d) => setState(() {
@@ -189,8 +212,9 @@ class _Line extends StatelessWidget {
 }
 
 class _SlotPicker extends StatelessWidget {
-  const _SlotPicker({required this.slots, required this.day, required this.selected, required this.onDay, required this.onSlot});
+  const _SlotPicker({required this.slots, required this.limit, required this.day, required this.selected, required this.onDay, required this.onSlot});
   final List<LabSlot> slots;
+  final int limit;
   final DateTime? day;
   final DateTime? selected;
   final ValueChanged<DateTime> onDay;
@@ -199,7 +223,7 @@ class _SlotPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final byDay = <DateTime, List<LabSlot>>{};
-    for (final s in slots) {
+    for (final s in slots.where((s) => !s.isFull)) {
       byDay.putIfAbsent(dayOnly(s.startAt), () => []).add(s);
     }
     if (byDay.isEmpty) return const Text('No visit times are available right now.');
@@ -218,11 +242,11 @@ class _SlotPicker extends StatelessWidget {
       ),
       const SizedBox(height: 10),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final s in byDay[shown]!)
+        for (final s in (byDay[shown]!..sort((a, b) => a.startAt.compareTo(b.startAt))).take(limit))
           ChoiceChip(
-            label: Text('${formatTime(s.startAt)} – ${formatTime(s.endAt)}${s.isFull ? ' · full' : ''}'),
+            label: Text('${formatTime(s.startAt)} – ${formatTime(s.endAt)}'),
             selected: selected == s.startAt,
-            onSelected: s.isFull ? null : (_) => onSlot(s.startAt),
+            onSelected: (_) => onSlot(s.startAt),
           ),
       ]),
     ]);

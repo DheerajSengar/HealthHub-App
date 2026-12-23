@@ -242,7 +242,10 @@ class BrandLogo extends StatelessWidget {
 /// The logo drawing itself, then keeping a heartbeat going until it is taken off screen. With the phone's "remove animations"
 /// setting on, it shows the finished logo and nothing moves.
 class AnimatedBrandLogo extends StatefulWidget {
-  const AnimatedBrandLogo({super.key, this.height = 160, this.color = brandBlue});
+  const AnimatedBrandLogo({super.key, this.height = 160, this.color = brandBlue, this.onIntroDone});
+
+  /// Called once, when the logo has finished drawing (straight away if animations are off).
+  final VoidCallback? onIntroDone;
   final double height;
   final Color color;
 
@@ -265,10 +268,18 @@ class _AnimatedBrandLogoState extends State<AnimatedBrandLogo> with TickerProvid
       _intro.stop();
       _cycle.stop();
       _intro.value = 1;
+      if (!_started) {
+        _started = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.onIntroDone?.call();
+        });
+      }
     } else if (!_started) {
       _started = true;
       _intro.forward().whenComplete(() {
-        if (mounted && !MediaQuery.disableAnimationsOf(context)) _cycle.repeat();
+        if (!mounted) return;
+        widget.onIntroDone?.call();
+        if (!MediaQuery.disableAnimationsOf(context)) _cycle.repeat();
       });
     }
   }
